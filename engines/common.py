@@ -92,8 +92,9 @@ def parse_labels(label_str):
     return {k: v.replace('\\"', '"') for k, v in _LABEL_PAIR_RE.findall(label_str)}
 
 
-def fetch_metrics_labeled(host, port, keep_buckets=False):
-    """Label-aware /metrics parse.
+def fetch_metrics_labeled(host, port, keep_buckets=False, path="/metrics"):
+    """Label-aware Prometheus text parse of `path` (default /metrics; DGPP
+    serves JSON there and the text exposition at /metrics/prometheus).
 
     Returns (flat, series, model_name):
       flat   — {name: last_value} (backward-compatible with fetch_metrics)
@@ -104,7 +105,7 @@ def fetch_metrics_labeled(host, port, keep_buckets=False):
     keep_buckets=True (they are the raw material for percentile estimates).
     """
     try:
-        text = http_get(f"http://{host}:{port}/metrics")
+        text = http_get(f"http://{host}:{port}{path}")
     except Exception as e:
         return {"_error": str(e)}, {}, None
     flat, series, model_name = {}, {}, None
