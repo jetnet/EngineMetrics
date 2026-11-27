@@ -1,8 +1,8 @@
 # EngineMetrics
 
 A zero-dependency curses TUI that shows **real-time inference-engine
-metrics** for **vLLM**, **TensorFold**, **mlx-serve**, **oMLX**, **Splash** and
-**HyperFlare** servers.
+metrics** for **vLLM**, **TensorFold**, **mlx-serve**, **oMLX**, **Splash**,
+**HyperFlare** and **DGPP** servers.
 Like `htop` for your LLM engine.
 
 ```
@@ -57,7 +57,9 @@ engines/
   omlx.py              oMLX backend
   splash.py            Splash backend (Apple silicon, /status JSON)
   hyperflare.py        HyperFlare backend (flare_* /metrics + ?format=json mirror)
+  dgpp.py              DGPP backend (dgpp_* /metrics/prometheus + JSON /metrics)
 tests/render_test.py   headless single-frame render harness
+tests/fixtures/        captured DGPP responses for the offline dgpp-fixture test
 ```
 
 ## Why
@@ -70,7 +72,10 @@ in-flight telemetry. **Splash** (incoai/splash, the Apple-silicon Metal/ANE engi
 ships a Prometheus `/metrics` endpoint, but its JSON `/status` endpoint carries the
 same counters plus richer gauges (scheduler states, KV page pool, memory governor,
 thermal state), so the dashboard reads `/status` and delta-samples the cumulative
-counters. This dashboard works with **all six**, auto-detected, so you
+counters. **DGPP** answers `/metrics` with JSON and serves Prometheus text at
+`/metrics/prometheus`; the dashboard reads both (the JSON form alone carries live
+prefill progress and the NVMe cold tier). This dashboard works with **all seven**,
+auto-detected, so you
 keep one monitoring tool across engines. Where engines only expose cumulative
 counters, it delta-samples between polls to derive live rates — no agent, no
 exporter, no dependencies.
@@ -85,8 +90,9 @@ exporter, no dependencies.
 | **oMLX** | `engine_pool` in `/health` (fallback: `models_discovered` in `/api/status`) | Live TG from per-slot `tokens_per_second` (in-flight), native prefill progress bar with ETA (`processed`/`total`/`speed`), loaded-model cards (engine_type/ctx/size), memory pool + pressure levels, cache efficiency, engine cumulative TPS averages, device info (chip/GPU cores), custom-kernel availability |
 | **Splash** | `splash_*` keys in `/metrics` (dashboard reads the JSON `/status` mirror) | Live PP/TG (engine-time + wall-clock, delta-sampled), 120s sparklines, scheduler streams + decode batch-width mix (b1–b4), admission queue, KV page-pool occupancy + extent stats, prompt-cache hit rate + state store, memory governor + thermal state, TTFT/ITL p50/p95, DFlash2 draft acceptance, last-batch detail, device card (chip/GPU cores/ANE split) |
 | **HyperFlare** | `flare_*` keys in `/metrics` | Live PP/TG (wall-clock, delta-sampled), engine's own 60s TG gauge, 120s sparklines, request slots + HTTP admission, KV page pool with checkpoint retention split, snapshot pool, GPU and host prefix-cache hit rates, host store tiers (DRAM/NVMe), copy-out/copy-in bytes, host lookup histograms (missing tokens, estimated prefill/transfer p50–p99), speculative decode acceptance + planned verification depth (window deltas), drafts by source and depth, scheduler executions by reason with per-execution time, CUDA graph launches by kind, HTTP requests by API, first-response median from the `/metrics?format=json` mirror, model card from `/v1/models` |
+| **DGPP** | JSON `/metrics` with `scheduler` + `service` sections (rank 0), or `dgpp_*` keys in `/metrics` (a peer's `ports.metrics` listener) | Live PP/TG (wall-clock, delta-sampled, dated by the scheduler snapshot age) with the engine's own pace (ms/tok, ms/step), engine time share (decode/prefill/mixed), 120s sparklines, slots + admission queue, live prefill progress bars from `prefill.requests`, KV block pool, MTP acceptance (window + lifetime, per draft position) and tokens per request-pass, decode-graph batch shape (rows/pass, padded rows, launches by graph capacity), prefix cache (hits, cached prompt share, entries, snapshot kinds, arena copy times, skip reasons) + NVMe cold tier, TTFT (split by prefix-cache hit/miss), queue, prefill, decode, E2E, TPOT, ITL and step-time p50/p90/p99 from the histograms, request outcomes by finish reason, latency-target misses, prefill budget and chunk utilisation, preparation workers, per-rank step time and collectives, engine-failure reason from `/health` |
 
-Auto-detection can be overridden with `--engine {vllm,tensorfold,mlx-serve,omlx,splash,hyperflare}`.
+Auto-detection can be overridden with `--engine {vllm,tensorfold,mlx-serve,omlx,splash,hyperflare,dgpp}`.
 
 ## Install & run
 
@@ -97,13 +103,14 @@ python3 engine_metrics.py --host 192.168.1.8 --port 8100          # TensorFold
 python3 engine_metrics.py --host localhost --port 8000            # oMLX / mlx-serve (auto-detected)
 python3 engine_metrics.py --host localhost --port 8000 --engine omlx   # forced
 python3 engine_metrics.py --port 8001                           # Splash (default port 8000; auto-detected)
+python3 engine_metrics.py --port 8045                           # DGPP rank 0 (auto-detected)
 ```
 
 | Flag | Default | |
 |---|---|---|
 | `--host` | `localhost` | Engine host |
 | `--port` | `8100` | Engine port |
-| `--engine` | `auto` | Force backend (`vllm` / `tensorfold` / `mlx-serve` / `omlx` / `splash` / `hyperflare`) instead of auto-detect |
+| `--engine` | `auto` | Force backend (`vllm` / `tensorfold` / `mlx-serve` / `omlx` / `splash` / `hyperflare` / `dgpp`) instead of auto-detect |
 | `--interval` | `2` | Refresh seconds |
 | `--window` | `15` | Rate-averaging window (samples) |
 | `--spill-cap` | — | TensorFold spill-tier capacity in GiB; fallback for the `Spill fill` bar when `/health` has no `spill.gib` (the engine's configured `SPILL_GIB` is preferred) |
@@ -348,6 +355,59 @@ backwards) drops the window instead of reporting a negative rate:
   publishes nothing usable (`decode_weight_bytes` is zero when the core declares
   no per-step weight read).
 
+## How the DGPP numbers are derived
+
+DGPP (HawkBearPig/dgpp) answers `/metrics` and `/v1/metrics` with JSON and serves
+the same counters as Prometheus text at `/metrics/prometheus` (since v0.1.0), with
+the latency histograms the JSON form cannot carry. Each poll reads the text form
+(counters, gauges, labelled breakdowns, histograms; every sample carries the
+`model_name` label) and the JSON form (`prefill.requests`, `nvme_cache`, the
+prefix-cache and admission settings). Read rank 0: its counters already describe
+the whole tensor-parallel world, and `dgpp_rank_*` adds each rank's own share.
+
+Counters reset when the engine is recreated, and the engine publishes no uptime,
+so the dashboard treats a counter going backwards, or another model or build on
+the port, as a restart and drops the rate window. The scheduler publishes its
+counters once per engine pass, so each sample is dated at poll time minus
+`dgpp_scheduler_snapshot_age_seconds`: a long synchronous prefill can hold that
+snapshot seconds old, and the next fresh sample must not squeeze all that work
+into one poll interval. The formulas follow the engine's own stats log line
+(`src/serve/serve_stats.cpp`):
+
+- **PP (wall)** = Δ`dgpp_prompt_tokens_computed_total` / Δt (attached prefixes
+  excluded); **engine** PP = the same tokens / Δ`dgpp_prefill_seconds_total`.
+- **TG (wall)** = Δ`dgpp_generation_tokens_total` / Δt; **pace** =
+  Δ`dgpp_decode_step_seconds_total` per generated token and per decode pass.
+- **Engine time** = Δdecode and Δprefill seconds as a share of wall time.
+  `dgpp_mixed_seconds_total` (passes sharing a walk with prefill) is inside both,
+  so the shares can add up past 100%; the counters move in whole passes, so a
+  short window can also read a little above 100% for decode alone.
+- **MTP acceptance** = Δaccepted / Δdraft tokens (`dgpp_spec_decode_*`), per
+  position from the `{position}` families; **yield** = generated tokens /
+  `dgpp_decode_rows_total` (tokens per request-pass, 1 to 1 + depth).
+- **Batch** = decode rows per pass, padded rows / graph rows
+  (`dgpp_decode_batch_*`), launches by graph capacity (zero buckets hidden: all
+  sixteen are always published).
+- **KV pool** = `dgpp_kv_pool_blocks_in_use` / `_total` (live requests and cache
+  entries). `dgpp_prefix_cache_blocks_pinned` sums ceil(position / block) over
+  every live entry, so a block shared by several entries counts once per entry
+  and the figure can exceed the blocks in use; it is shown as a count, never
+  subtracted from the pool.
+- **Prefix cache** = hits / `dgpp_prefix_cache_queries_total`; cached prompt
+  share = `dgpp_prompt_tokens_cached_total` / `dgpp_prompt_tokens_total`; arena
+  copy averages = the `_seconds_total` counters / their counts. A rising
+  `skipped_no_block` count (shown in yellow) means pool pressure.
+- **Latency** = lifetime histograms on rank 0's clock (`~` interpolated inside a
+  bucket, `>` past the last finite bucket). TTFT hit and miss share one bucket
+  layout, so the overall TTFT sums them per bound.
+- **Prefill chunks** = computed / available and computed / budget tokens of the
+  budgeted advances, as `docs/operations.md` defines them. **Latency targets** are
+  soft objectives: a miss is not an engine error.
+- **Failure**: `dgpp_engine_failed = 1` turns the status red and shows the reason
+  from the 503 `/health` body.
+- **Honest gaps**: `n/a` when the engine publishes nothing usable (NaN and
+  Infinity included), `—` when a window has no progress.
+
 ## Notes
 
 - Works over plain HTTP to any reachable engine endpoint (LAN or SSH-tunneled).
@@ -359,7 +419,8 @@ backwards) drops the window instead of reporting a negative rate:
   M5 Max serving Qwen3.6-35B-A3B / Qwen2.5-7B, Splash 1.3.1 on Apple M5 Max
   serving mlx-community/Qwen3.8-27B-8bit (int8 KV, DFlash2 draft, ANE FFN split),
   HyperFlare over an SSH tunnel on localhost:8045 serving glm-5.3-flash
-  (GLM-5.3-Flash-FP4-Local, 1M context).
+  (GLM-5.3-Flash-FP4-Local, 1M context), DGPP 0.2.1 (two-rank world) over an
+  SSH tunnel on localhost:8045 serving glm-5.3-flash and qwen3.8-flash-next.
 
 ## License
 

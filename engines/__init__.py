@@ -5,7 +5,7 @@ Each engine module exposes:
 State dict (owned by the entrypoint): prev, history, rate_hist, start_time, model_name.
 """
 
-from . import hyperflare, mlx_serve, omlx, splash, tensorfold, vllm
+from . import dgpp, hyperflare, mlx_serve, omlx, splash, tensorfold, vllm
 
 ENGINES = {
     "vllm": vllm,
@@ -14,6 +14,7 @@ ENGINES = {
     "omlx": omlx,
     "splash": splash,
     "hyperflare": hyperflare,
+    "dgpp": dgpp,
 }
 
 
@@ -45,6 +46,15 @@ def detect_backend(host, port):
     # {"status": "ok"}, so the metric prefix is the only reliable marker
     if any(k.startswith("flare_") for k in m):
         return "hyperflare"
+    # DGPP peer rank listener (ports.metrics): Prometheus dgpp_rank_* on /metrics
+    if any(k.startswith("dgpp_") for k in m):
+        return "dgpp"
+    # DGPP rank 0 answers /metrics with JSON (the text form lives at
+    # /metrics/prometheus) and /health with just {"status", "model"}, so the
+    # JSON sections are the marker
+    j = fetch_json(host, port, "/metrics")
+    if isinstance(j, dict) and isinstance(j.get("scheduler"), dict) and isinstance(j.get("service"), dict):
+        return "dgpp"
     # oMLX fallback probe (no /metrics): /api/status has models_discovered
     s = fetch_json(host, port, "/api/status")
     if isinstance(s, dict) and "models_discovered" in s:
