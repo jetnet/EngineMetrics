@@ -27,9 +27,9 @@ import curses
 import json
 import time
 import urllib.error
-import urllib.request
 from datetime import datetime
 
+from . import common
 from .common import (
     COLOR_BORDER, COLOR_DIM, COLOR_GOOD, COLOR_GREEN, COLOR_HEADER, COLOR_RED,
     COLOR_TITLE, COLOR_VALUE, COLOR_WARN, append_rate_sample, draw_bar_row,
@@ -231,19 +231,19 @@ def _busy(s):
 def _health(host, port):
     """/health body as a dict, including the 503 body of a failed engine
     ({"status": "failed", "model": ..., "error": ...}); urllib raises on 503,
-    so fetch_json() would drop the failure reason."""
+    so fetch_json() would drop the failure reason. Goes through
+    common.http_get (looked up at call time) like every other fetch."""
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=5) as resp:
-            body = resp.read()
+        body = common.http_get(f"http://{host}:{port}/health")
     except urllib.error.HTTPError as e:
         try:
-            body = e.read()
+            body = e.read().decode("utf-8")
         except Exception:
             return None
     except Exception:
         return None
     try:
-        h = json.loads(body.decode("utf-8"))
+        h = json.loads(body)
     except Exception:
         return None
     return h if isinstance(h, dict) else None
@@ -373,18 +373,30 @@ def _t_counters(s):
     per engine pass, so they are scheduler_snapshot_age_seconds older than the
     poll. A long synchronous prefill can leave the snapshot seconds old; the
     next fresh sample then carries all that work, and dividing it by the poll
-    interval alone would overstate every rate. The counters still move in
-    whole passes, so a short window keeps about one pass of jitter (a decode
-    share can read a little above 100%)."""
+    interval alone would overstate every rate. The poll time comes from this
+    dashboard's clock, so each poll's varying network delay remains in the
+    estimate (a short window's decode share can read a little above 100%)."""
     age = _finite(s.get("scheduler_snapshot_age_seconds"))
     return s["t"] - age if age is not None and age >= 0 else s["t"]
 
 
 def _dt(new, old):
+    """Seconds the counters' interval spans between two samples, or None.
+
+    None also when that interval is under half the poll gap: the newer
+    snapshot went stale during the gap (a synchronous prefill), so a few
+    tokens over a few milliseconds would read as a spike, and one snapshot
+    seen twice would flicker between 0 and a gap on network jitter. The
+    engine's own stats line likewise closes no interval shorter than its
+    period (serve_stats.cpp).
+    """
     if new is None or old is None:
         return None
     d = _t_counters(new) - _t_counters(old)
-    return d if d > 0 else None
+    wall = new["t"] - old["t"]
+    if d <= 0 or wall <= 0 or d < 0.5 * wall:
+        return None
+    return d
 
 
 def _div(num, den):
@@ -443,7 +455,25 @@ def _ms_txt(ms):
     return "off" if f == 0 else format_latency(f / 1000.0)
 
 
-def _hist_txt(h, fmt=format_latency):
+def _lat(seconds):
+    """format_latency() with two decimals below 10 ms: it rounds sub-ms
+    values to '0ms', which would read as a measured zero."""
+    if seconds is None:
+        return "—"
+    if seconds < 0.01:
+        return f"{seconds * 1000:.2f}ms"
+    return format_latency(seconds)
+
+
+def _avg_ms_txt(v):
+    """An engine-computed average in ms. DGPP's avg() returns 0.0 when the
+    op count behind it is zero (generation_service.cpp), and that count is
+    not published, so 0 is the engine's placeholder for 'no ops yet'."""
+    f = _finite(v)
+    return "n/a" if f is None or f == 0 else f"{f:.1f}"
+
+
+def _hist_txt(h, fmt=_lat):
     """'avg … p50 … p90 … p99 … (n=…)' for one histogram triple.
 
     n/a: the engine did not publish the histogram; '—': nothing observed yet;
@@ -458,7 +488,7 @@ def _hist_txt(h, fmt=format_latency):
     return f"avg {avg_txt}  p50 {q[0]}  p90 {q[1]}  p99 {q[2]}  (n={_n(count)})"
 
 
-def _split_txt(name_a, a, name_b, b, fmt=format_latency):
+def _split_txt(name_a, a, name_b, b, fmt=_lat):
     """Two histograms on one row: 'a avg … p50 … p90 … · b avg … p50 … p90 …'.
     Each side degrades on its own (n/a unpublished, — nothing observed)."""
     def side(name, h):
@@ -474,16 +504,7 @@ def _split_txt(name_a, a, name_b, b, fmt=format_latency):
     return f"{side(name_a, a)} · {side(name_b, b)}"
 
 
-def _ms_fine(seconds):
-    """Sub-second averages with two decimals: format_latency() rounds 0.14 ms
-    to '0ms', which would read as a measured zero."""
-    f = _finite(seconds)
-    if f is None:
-        return "n/a"
-    return format_latency(f) if f >= 1.0 else f"{f * 1000:.2f} ms"
-
-
-def _fmt_map(mapping, order=()):
+def _fmt_map(mapping, order=(), sep=" · "):
     """'a 1 · b 2 · others 0': non-zero keys, known ones first in `order`, then
     any key the engine added. Zero entries are measurements, so they are
     summarised instead of dropped; an absent family is a gap, not zeros."""
@@ -492,9 +513,9 @@ def _fmt_map(mapping, order=()):
     keys = [k for k in order if k in mapping]
     keys += sorted(k for k in mapping if k not in keys)
     shown = [k for k in keys if mapping[k]]
-    text = " · ".join(f"{k} {format_num(mapping[k])}" for k in shown)
+    text = sep.join(f"{k} {format_num(mapping[k])}" for k in shown)
     if len(shown) < len(keys):
-        text += (" · " if text else "") + ("others 0" if shown else "all 0")
+        text += (sep if text else "") + ("others 0" if shown else "all 0")
     return text
 
 
@@ -502,6 +523,32 @@ def _fmt_map(mapping, order=()):
 
 def _label(text, width=21):
     return f"{text:<{width}}"
+
+
+def _draw_parts(stdscr, y, x, width, label, parts, sep=" · ", value_color=COLOR_VALUE, label_width=21):
+    """One logical row of fields, wrapped onto continuation rows instead of
+    clipped at the frame edge: a long-running engine's counters widen every
+    field, and a clipped row hides whatever it cut. Fields are never split.
+    Returns the next y."""
+    lab = _label(label, label_width)
+    room = max(10, width - len(lab) - 4)      # "│ " + label + " " + one spare column
+    lines, line = [], ""
+    for part in parts:
+        if not part:
+            continue
+        candidate = part if not line else line + sep + part
+        if line and len(candidate) > room:
+            lines.append(line)
+            line = part
+        else:
+            line = candidate
+    if line:
+        lines.append(line)
+    for i, text in enumerate(lines or [""]):
+        draw_row(stdscr, y, x, lab if i == 0 else _label("", label_width), text, width,
+                 value_color=value_color)
+        y += 1
+    return y
 
 
 def draw(stdscr, cur, prev, history, start_time, host, port, interval, model_name,
@@ -558,32 +605,27 @@ def draw(stdscr, cur, prev, history, start_time, host, port, interval, model_nam
     # Prefill counts the tokens actually computed (attached prefixes excluded),
     # as the engine's stats line does; the engine pace divides them by the time
     # spent inside prefill calls (dgpp_prefill_seconds_total).
-    draw_row(stdscr, y, x, _label("Prefill PP (wall):"),
-             f"{format_speed(pp_live)} tok/s   avg {format_speed(pp_avg)}"
-             f"   engine {format_speed(_div(d_comp, d_pre_s))} tok/s"
-             f" · {_fixed(_div(_scale(d_pre_s, 1000.0), d_comp), 2)} ms/tok", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Prefill PP (wall):", [
+        f"{format_speed(pp_live)} tok/s   avg {format_speed(pp_avg)}",
+        f"engine {format_speed(_div(d_comp, d_pre_s))} tok/s"
+        f" · {_fixed(_div(_scale(d_pre_s, 1000.0), d_comp), 2)} ms/tok"], sep="   ")
     tg_color = COLOR_GOOD if (tg_live or 0) >= 30 else COLOR_WARN if (tg_live or 0) > 0 else COLOR_DIM
-    # Engine pace = decode step time over generated tokens, and per pass.
-    draw_row(stdscr, y, x, _label("Decode TG (wall):"),
-             f"{format_speed(tg_live)} tok/s   avg {format_speed(tg_avg)}"
-             f"   pace {_fixed(_div(_scale(d_step_s, 1000.0), d_gen))} ms/tok"
-             f" · {_fixed(_div(_scale(d_step_s, 1000.0), d_steps))} ms/step", width,
-             value_color=tg_color)
-    y += 1
+    # Engine pace = decode step time over generated tokens (which include each
+    # prefill's first token, as in the engine's stats line), and per pass.
+    y = _draw_parts(stdscr, y, x, width, "Decode TG (wall):", [
+        f"{format_speed(tg_live)} tok/s   avg {format_speed(tg_avg)}",
+        f"pace {_fixed(_div(_scale(d_step_s, 1000.0), d_gen))} ms/tok"
+        f" · {_fixed(_div(_scale(d_step_s, 1000.0), d_steps))} ms/step"], sep="   ", value_color=tg_color)
     # Mixed passes share one walk with prefill: their time is inside both the
     # prefill and the decode seconds, so the two shares can add up past 100%.
-    draw_row(stdscr, y, x, _label("Engine time (window):"),
-             f"decode {_pct(d_step_s, win_dt, 0, '—')} · prefill {_pct(d_pre_s, win_dt, 0, '—')} of wall"
-             f"   (mixed {_pct(d_mixed_s, win_dt, 0, '—')} counted in both)", width)
-    y += 1
-    draw_row(stdscr, y, x, _label("Slots:"),
-             f"running {_i(cur.get('num_requests_running'))}/{_i(cur.get('max_concurrent_requests'))}"
-             f" · waiting {_i(cur.get('num_requests_waiting'))}/{_i(cur.get('queue_limit'))} queue"
-             f" · prefilling {_i(cur.get('num_requests_prefilling'))}"
-             f" · pending admit {_i(cur.get('pending_admissions'))}"
-             f" / cancel {_i(cur.get('pending_cancellations'))}", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Engine time (window):", [
+        f"decode {_pct(d_step_s, win_dt, 0, '—')} · prefill {_pct(d_pre_s, win_dt, 0, '—')} of wall",
+        f"(mixed {_pct(d_mixed_s, win_dt, 0, '—')} counted in both)"], sep="   ")
+    y = _draw_parts(stdscr, y, x, width, "Slots:", [
+        f"running {_i(cur.get('num_requests_running'))}/{_i(cur.get('max_concurrent_requests'))}",
+        f"waiting {_i(cur.get('num_requests_waiting'))}/{_i(cur.get('queue_limit'))}",
+        f"prefilling {_i(cur.get('num_requests_prefilling'))}",
+        f"pending admit {_i(cur.get('pending_admissions'))} / cancel {_i(cur.get('pending_cancellations'))}"])
     if rate_hist is not None and len(rate_hist) >= 2:
         pp_pts = [r[1] for r in rate_hist]
         tg_pts = [r[2] for r in rate_hist]
@@ -603,7 +645,7 @@ def draw(stdscr, cur, prev, history, start_time, host, port, interval, model_nam
     y = _draw_decode(stdscr, y, x, width, cur, first, last)
     y = _draw_prefix(stdscr, y, x, width, cur, first, last)
     y = _draw_latency(stdscr, y, x, width, cur)
-    y = _draw_requests(stdscr, y, x, width, cur, first, last)
+    y = _draw_requests(stdscr, y, x, width, cur)
     y = _draw_world(stdscr, y, x, width, cur, first, last)
 
     try:
@@ -629,7 +671,12 @@ def _draw_status(stdscr, y, x, width, cur):
             state, color = "BUSY", COLOR_WARN
         else:
             state, color = "IDLE", COLOR_GREEN
-        text = f"  Status: OK ({state})"
+        if cur.get("failed") is None:
+            # neither dgpp_engine_failed nor service.engine_failed is usable
+            # (e.g. a peer listener): there is no evidence for "OK"
+            text, color = f"  Status: n/a (engine_failed not reported) ({state})", COLOR_DIM
+        else:
+            text = f"  Status: OK ({state})"
     build = cur.get("build") or {}
     extras = []
     if build.get("version"):
@@ -680,8 +727,8 @@ def _draw_prefill(stdscr, y, x, width, cur):
             label = f"slot {_i(r['slot'])} {_n(r['processed_tokens'])}/{_n(r['prompt_tokens'])}"
             share = _div(r["processed_tokens"], r["prompt_tokens"])
             elapsed = _div(r["elapsed_ms"], 1000.0)
-            suffix = (f"cached {_n(r['cached_tokens'])} · left {_n(r['remaining_tokens'])}"
-                      f" · {_n(elapsed, format_latency)}")
+            suffix = (f"{_n(r['cached_tokens'])} cached, {_n(r['remaining_tokens'])} left,"
+                      f" {_n(elapsed, lambda v: f'{v:.0f}s' if v >= 10 else format_latency(v))}")
             if share is None:
                 draw_row(stdscr, y, x, label, f"n/a (prompt size not reported)   {suffix}", width,
                          value_color=COLOR_DIM)
@@ -701,39 +748,39 @@ def _draw_kv(stdscr, y, x, width, cur):
     y += 1
     total, used = cur.get("kv_pool_blocks_total"), cur.get("kv_pool_blocks_in_use")
     share = _div(used, total)
+    if total is None or used is None:
+        # the engine's own 0-1 ratio, only when the block gauges are missing:
+        # it is a placeholder 0.0 for a 0-block pool (generation_service.cpp)
+        share = _finite(cur.get("kv_cache_usage_perc"))
     if share is None:
-        share = _finite(cur.get("kv_cache_usage_perc"))     # the engine's own 0-1 ratio
-    if share is None:
-        draw_row(stdscr, y, x, "KV blocks:", "n/a (engine reports no usable pool gauges)", width,
-                 value_color=COLOR_DIM)
+        reason = ("pool reports 0 blocks" if _finite(total) == 0
+                  else "engine reports no usable pool gauges")
+        draw_row(stdscr, y, x, "KV blocks:", f"n/a ({reason})", width, value_color=COLOR_DIM)
     else:
         pct = share * 100.0
         color = COLOR_GREEN if pct < 70 else COLOR_WARN if pct < 90 else COLOR_RED
         draw_bar_row(stdscr, y, x, "KV blocks in use:", pct, width, color)
     y += 1
     # in_use counts blocks reserved by live requests AND cache entries
-    draw_row(stdscr, y, x, _label("Blocks:"),
-             f"{_i(used)} / {_i(total)} in use (live requests + cache entries)"
-             f"   pool {_n(cur.get('kv_pool_tokens'))} tok", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Blocks:", [
+        f"{_i(used)} / {_i(total)} in use (live requests + cache entries)",
+        f"pool {_n(cur.get('kv_pool_tokens'))} tok"], sep="   ")
     # PrefixCache::blocks_pinned() sums ceil(position / block) over every live
     # entry, so a block shared by several entries is counted once per entry and
     # the total can exceed the blocks in use; it is not a share of the pool.
-    draw_row(stdscr, y, x, _label("Entries pin:"),
-             f"{_i(cur.get('prefix_cache_blocks_pinned'))} blocks"
-             f"   (summed per entry: shared blocks count once per entry)", width)
-    y += 1
-    draw_row(stdscr, y, x, _label("Grow-on-demand:"),
-             f"step {_n(cur.get('admission_window_tokens'))} tok"
-             f"   reservations grown {_n(cur.get('reservations_grown_total'))}"
-             f"   requests cut at pool exhaustion {_n(cur.get('requests_shed_pool_total'))}", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Entries pin:", [
+        f"{_i(cur.get('prefix_cache_blocks_pinned'))} blocks",
+        "(summed per entry: shared blocks count once per entry)"], sep="   ")
+    y = _draw_parts(stdscr, y, x, width, "Grow-on-demand:", [
+        f"step {_n(cur.get('admission_window_tokens'))} tok",
+        f"reservations grown {_n(cur.get('reservations_grown_total'))}",
+        f"requests cut at pool exhaustion {_n(cur.get('requests_shed_pool_total'))}"])
     draw_box_end(stdscr, y, x, width)
     return y + 1
 
 
 def _draw_decode(stdscr, y, x, width, cur, first, last):
-    draw_box_start(stdscr, y, x, width, "Decode passes & MTP")
+    draw_box_start(stdscr, y, x, width, "Decode passes & MTP (positions: lifetime [window])")
     y += 1
     depth = _finite(cur.get("spec_decode_depth"))
     acc = cur.get("spec_decode_num_accepted_tokens_total")
@@ -742,67 +789,71 @@ def _draw_decode(stdscr, y, x, width, cur, first, last):
     d_att = _delta(last, first, "spec_decode_num_draft_tokens_total")
     if depth == 0:
         draw_row(stdscr, y, x, _label("MTP acceptance:"), "off (depth 0)", width, value_color=COLOR_DIM)
+        y += 1
     else:
         win = _div(d_acc, d_att)
         # an idle window is unknown, not poor acceptance; 0% accepted is poor
         color = COLOR_VALUE if win is None else COLOR_GREEN if win >= 0.7 else COLOR_WARN
-        draw_row(stdscr, y, x, _label("MTP acceptance:"),
-                 f"window {_pct(d_acc, d_att, gap='—')}   lifetime {_pct(acc, att)}"
-                 f" ({_n(acc)}/{_n(att)} draft tokens)   depth {_i(depth)}", width, value_color=color)
-    y += 1
+        y = _draw_parts(stdscr, y, x, width, "MTP acceptance:", [
+            f"window {_pct(d_acc, d_att, gap='—')}",
+            f"lifetime {_pct(acc, att)} ({_n(acc)}/{_n(att)} draft tokens)",
+            f"depth {_i(depth)}"], sep="   ", value_color=color)
     # The engine's stats line: tokens per request-pass = generated tokens over
-    # the request-rows decode passes carried (1 to 1 + depth with MTP).
+    # the request-rows decode passes carried. Generated tokens also count each
+    # prefill's first token (Scheduler::append_token at admission), which no
+    # decode row produced, so the ratio is approximate and can pass 1 + depth.
     d_gen = _delta(last, first, "generation_tokens_total")
     d_rows = _delta(last, first, "decode_rows_total")
-    draw_row(stdscr, y, x, _label("Yield:"),
-             f"window {_fixed(_div(d_gen, d_rows), 2)}"
-             f" · lifetime {_fixed(_div(cur.get('generation_tokens_total'), cur.get('decode_rows_total')), 2, 'n/a')}"
-             f" tok per request-pass (generated ÷ decode rows)", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Yield ≈:", [
+        f"window {_fixed(_div(d_gen, d_rows), 2)}"
+        f" · lifetime {_fixed(_div(cur.get('generation_tokens_total'), cur.get('decode_rows_total')), 2, 'n/a')}",
+        "tok/request-pass (generated ÷ decode rows)"])
     att_p, acc_p = cur.get("pos_attempts") or {}, cur.get("pos_accepts") or {}
     f_att, f_acc = (first or {}).get("pos_attempts") or {}, (first or {}).get("pos_accepts") or {}
     parts = []
     for p in sorted(set(att_p) | set(acc_p)):
         win = None
         if first is not None and p in f_att and p in f_acc and p in att_p and p in acc_p:
-            win = _div(acc_p[p] - f_acc[p], att_p[p] - f_att[p])
+            d_a, d_t = acc_p[p] - f_acc[p], att_p[p] - f_att[p]
+            # a counter that went backwards (an undetected restart) is no window
+            win = _div(d_a, d_t) if d_a >= 0 and d_t >= 0 else None
         win_txt = "—" if win is None else f"{win * 100:.1f}%"
         parts.append(f"p{p + 1} {_pct(acc_p.get(p), att_p.get(p), gap='—')} [{win_txt}]")
-    draw_row(stdscr, y, x, _label("By position:"),
-             ("  ".join(parts) + "   lifetime [window]") if parts else "n/a (no per-position counters)",
-             width, value_color=COLOR_VALUE if parts else COLOR_DIM)
-    y += 1
+    if parts:
+        # up to eight positions (docs); the row wraps instead of clipping
+        y = _draw_parts(stdscr, y, x, width, "By position:", parts, sep="  ")
+    else:
+        draw_row(stdscr, y, x, _label("By position:"), "n/a (no per-position counters)", width,
+                 value_color=COLOR_DIM)
+        y += 1
     # last_* gauges keep the last launch while idle or prefilling.
-    draw_row(stdscr, y, x, _label("Last graph:"),
-             f"{_i(cur.get('decode_batch_last_slots'))} slots · {_i(cur.get('decode_batch_last_active'))} active"
-             f" · {_i(cur.get('decode_batch_last_rows_per_request'))} rows/request   (kept while idle)", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Last graph:", [
+        f"{_i(cur.get('decode_batch_last_slots'))} slots · {_i(cur.get('decode_batch_last_active'))} active"
+        f" · {_i(cur.get('decode_batch_last_rows_per_request'))} rows/request",
+        "(kept while idle)"], sep="   ")
     d_steps = _delta(last, first, "decode_steps_total")
     d_pad = _delta(last, first, "decode_batch_padded_rows_total")
     d_grows = _delta(last, first, "decode_batch_rows_total")
     d_mixed = _delta(last, first, "mixed_steps_total")
-    draw_row(stdscr, y, x, _label("Batch (window):"),
-             f"{_fixed(_div(d_rows, d_steps), 2)} req/pass"
-             f" · padded rows {_pct(d_pad, d_grows, gap='—')}"
-             f" (lifetime {_pct(cur.get('decode_batch_padded_rows_total'), cur.get('decode_batch_rows_total'))})"
-             f" · mixed {_pct(d_mixed, d_steps, gap='—')} of passes", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Batch (window):", [
+        f"{_fixed(_div(d_rows, d_steps), 2)} req/pass",
+        f"padded rows {_pct(d_pad, d_grows, gap='—')}"
+        f" (lifetime {_pct(cur.get('decode_batch_padded_rows_total'), cur.get('decode_batch_rows_total'))})",
+        f"mixed {_pct(d_mixed, d_steps, gap='—')} of passes"])
     by_slots = cur.get("replays_by_slots") or {}
     if not by_slots:
-        slots_txt = "n/a (not reported)"
+        slot_parts = ["n/a (not reported)"]
     elif not any(by_slots.values()):
-        slots_txt = "none launched"
+        slot_parts = ["none launched"]
     else:
         # all sixteen buckets are always published; zero buckets say nothing
         # about which graph families the engine supports, so they are hidden
-        slots_txt = " · ".join(f"{k}:{format_num(v)}" for k, v in sorted(by_slots.items()) if v)
-    draw_row(stdscr, y, x, _label("Graphs by capacity:"), f"{slots_txt}   (lifetime launches)", width)
-    y += 1
-    draw_row(stdscr, y, x, _label("Lookup drafts:"),
-             f"fused {_n(cur.get('spec_decode_num_lookup_fused_total'))}"
-             f" · agree-fused {_n(cur.get('spec_decode_num_lookup_agree_fused_total'))}"
-             f" · sampled-fused {_n(cur.get('spec_decode_num_lookup_sampled_fused_total'))}", width)
-    y += 1
+        slot_parts = [f"{k}:{format_num(v)}" for k, v in sorted(by_slots.items()) if v]
+    y = _draw_parts(stdscr, y, x, width, "Graphs by capacity:", slot_parts + ["(lifetime launches)"])
+    y = _draw_parts(stdscr, y, x, width, "Lookup drafts:", [
+        f"fused {_n(cur.get('spec_decode_num_lookup_fused_total'))}",
+        f"agree-fused {_n(cur.get('spec_decode_num_lookup_agree_fused_total'))}",
+        f"sampled-fused {_n(cur.get('spec_decode_num_lookup_sampled_fused_total'))}"])
     draw_box_end(stdscr, y, x, width)
     return y + 1
 
@@ -821,55 +872,49 @@ def _draw_prefix(stdscr, y, x, width, cur, first, last):
     y += 1
     slots = _finite(cur.get("prefix_cache_slots"))
     hits, queries = cur.get("prefix_cache_hits_total"), cur.get("prefix_cache_queries_total")
-    draw_row(stdscr, y, x, _label("Hits:"),
-             f"{_i(hits)}/{_i(queries)} lookups ({_pct(hits, queries)})"
-             f"   partial {_n(cur.get('prefix_cache_partial_hits_total'))}"
-             f"   misses {_n(cur.get('prefix_cache_misses_total'))}"
-             f"   tokens saved {_n(cur.get('prefix_cache_tokens_saved_total'))}", width,
-             value_color=COLOR_DIM if slots == 0 else COLOR_VALUE)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Hits:", [
+        f"{_i(hits)}/{_i(queries)} lookups ({_pct(hits, queries)})",
+        f"partial {_n(cur.get('prefix_cache_partial_hits_total'))}",
+        f"misses {_n(cur.get('prefix_cache_misses_total'))}",
+        f"tokens saved {_n(cur.get('prefix_cache_tokens_saved_total'))}"], sep="   ",
+        value_color=COLOR_DIM if slots == 0 else COLOR_VALUE)
     cached, prompt = cur.get("prompt_tokens_cached_total"), cur.get("prompt_tokens_total")
-    draw_row(stdscr, y, x, _label("Prompt tokens cached:"),
-             f"lifetime {_pct(cached, prompt)} ({_n(cached)}/{_n(prompt)})"
-             f"   window {_pct(_delta(last, first, 'prompt_tokens_cached_total'), _delta(last, first, 'prompt_tokens_total'), gap='—')}",
-             width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Prompt tokens cached:", [
+        f"lifetime {_pct(cached, prompt)} ({_n(cached)}/{_n(prompt)})",
+        f"window {_pct(_delta(last, first, 'prompt_tokens_cached_total'), _delta(last, first, 'prompt_tokens_total'), gap='—')}"],
+        sep="   ")
     if slots == 0:
-        entries_txt = "off (0 slots)"
+        entry_parts = ["off (0 slots)"]
     else:
-        entries_txt = (f"{_i(cur.get('prefix_cache_entries'))}/{_i(slots)} slots"
-                       f"   key-pinned {_n(cur.get('prefix_cache_pinned'))}"
-                       f"   evictions {_n(cur.get('prefix_cache_evictions_total'))}"
-                       f"   duplicates {_n(cur.get('prefix_cache_duplicates_total'))}")
-    draw_row(stdscr, y, x, _label("Entries:"), entries_txt, width)
-    y += 1
+        entry_parts = [f"{_i(cur.get('prefix_cache_entries'))}/{_i(slots)} slots",
+                       f"key-pinned {_n(cur.get('prefix_cache_pinned'))}",
+                       f"evictions {_n(cur.get('prefix_cache_evictions_total'))}",
+                       f"duplicates {_n(cur.get('prefix_cache_duplicates_total'))}"]
+    y = _draw_parts(stdscr, y, x, width, "Entries:", entry_parts, sep="   ")
     snap_bytes = _finite(cur.get("prefix_cache_snapshot_bytes"))
-    draw_row(stdscr, y, x, _label("Snapshots:"),
-             f"prefill cuts {_n(cur.get('prefix_cache_snapshots_total'))}"
-             f"  head {_n(cur.get('prefix_cache_head_snapshots_total'))}"
-             f"  close {_n(cur.get('prefix_cache_close_entries_total'))}"
-             f"  rolling {_n(cur.get('prefix_cache_rolling_snapshots_total'))}"
-             f"  hop {_n(cur.get('prefix_cache_hop_snapshots_total'))}"
-             f"   {'n/a' if snap_bytes is None else format_bytes(snap_bytes) + 'B'} each", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Snapshots:", [
+        f"prefill cuts {_n(cur.get('prefix_cache_snapshots_total'))}",
+        f"head {_n(cur.get('prefix_cache_head_snapshots_total'))}",
+        f"close {_n(cur.get('prefix_cache_close_entries_total'))}",
+        f"rolling {_n(cur.get('prefix_cache_rolling_snapshots_total'))}",
+        f"hop {_n(cur.get('prefix_cache_hop_snapshots_total'))}",
+        f"{'n/a' if snap_bytes is None else format_bytes(snap_bytes) + 'B'} each"], sep="  ")
     snap_ms = _scale(_div(cur.get("prefix_cache_arena_snapshot_seconds_total"),
                           cur.get("prefix_cache_arena_snapshots_total")), 1000.0)
     attach_ms = _scale(_div(cur.get("prefix_cache_arena_attach_seconds_total"),
                             cur.get("prefix_cache_arena_attaches_total")), 1000.0)
-    draw_row(stdscr, y, x, _label("Arena copies:"),
-             f"snapshot {_n(cur.get('prefix_cache_arena_snapshots_total'))} × {_fixed(snap_ms, 2)} ms avg"
-             f"   attach {_n(cur.get('prefix_cache_arena_attaches_total'))} × {_fixed(attach_ms, 2)} ms avg", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Arena copies:", [
+        f"snapshot {_n(cur.get('prefix_cache_arena_snapshots_total'))} × {_fixed(snap_ms, 2)} ms avg",
+        f"attach {_n(cur.get('prefix_cache_arena_attaches_total'))} × {_fixed(attach_ms, 2)} ms avg"], sep="   ")
     no_block = _finite(cur.get("prefix_cache_skipped_no_block_total"))
     # a rising no-block count means K/V pool pressure (HELP text), so it warns
-    draw_row(stdscr, y, x, _label("Skipped snapshots:"),
-             f"no block {_n(no_block)}"
-             f" · no slot {_n(cur.get('prefix_cache_skipped_no_slot_total'))}"
-             f" · hop fallback {_n(cur.get('prefix_cache_skipped_hop_fallback_total'))}"
-             f" · hop mismatch {_n(cur.get('prefix_cache_skipped_hop_mismatch_total'))}"
-             f" · image bytes {_n(cur.get('prefix_cache_skipped_image_bytes_total'))}", width,
-             value_color=COLOR_WARN if no_block else COLOR_VALUE)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Skipped snapshots:", [
+        f"no block {_n(no_block)}",
+        f"no slot {_n(cur.get('prefix_cache_skipped_no_slot_total'))}",
+        f"hop fallback {_n(cur.get('prefix_cache_skipped_hop_fallback_total'))}",
+        f"hop mismatch {_n(cur.get('prefix_cache_skipped_hop_mismatch_total'))}",
+        f"image bytes {_n(cur.get('prefix_cache_skipped_image_bytes_total'))}"],
+        value_color=COLOR_WARN if no_block else COLOR_VALUE)
     y = _draw_nvme(stdscr, y, x, width, cur)
     draw_box_end(stdscr, y, x, width)
     return y + 1
@@ -900,26 +945,24 @@ def _draw_nvme(stdscr, y, x, width, cur):
     # begun / committed by the world; failed on some rank; skipped for want of
     # room after evicting every unused entry (docs: "NVMe cache counters")
     spill_failed = _finite(nv.get("spill_failed"))
-    draw_row(stdscr, y, x, _label("NVMe spills:"),
-             f"{_n(nv.get('spilled'))}/{_n(nv.get('spills'))} committed"
-             f" (failed {_n(spill_failed)}, skipped {_n(nv.get('spill_skipped'))})"
-             f" · evictions {_n(nv.get('evictions'))}", width,
-             value_color=COLOR_WARN if spill_failed else COLOR_VALUE)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "NVMe spills:", [
+        f"{_n(nv.get('spilled'))}/{_n(nv.get('spills'))} committed"
+        f" (failed {_n(spill_failed)}, skipped {_n(nv.get('spill_skipped'))})",
+        f"evictions {_n(nv.get('evictions'))}"],
+        value_color=COLOR_WARN if spill_failed else COLOR_VALUE)
     restore_failed = _finite(nv.get("restore_failed"))
-    draw_row(stdscr, y, x, _label("NVMe restores:"),
-             f"{_n(nv.get('restored'))}/{_n(nv.get('restores'))} committed (failed {_n(restore_failed)})"
-             f" · {_n(nv.get('tokens_restored'))} tok restored"
-             f" · ops pending {_n(nv.get('pending'))} / worker {_n(nv.get('worker_pending'))}", width,
-             value_color=COLOR_WARN if restore_failed else COLOR_VALUE)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "NVMe restores:", [
+        f"{_n(nv.get('restored'))}/{_n(nv.get('restores'))} committed (failed {_n(restore_failed)})",
+        f"{_n(nv.get('tokens_restored'))} tok restored",
+        f"ops pending {_n(nv.get('pending'))} / worker {_n(nv.get('worker_pending'))}"],
+        value_color=COLOR_WARN if restore_failed else COLOR_VALUE)
     # bytes and op times are rank 0's own
-    draw_row(stdscr, y, x, _label("NVMe I/O (rank 0):"),
-             f"written {_n(nv.get('bytes_written'), format_bytes)}B · read {_n(nv.get('bytes_read'), format_bytes)}B"
-             f" · failures {_n(nv.get('failures'))}"
-             f" · avg spill {_fixed(nv.get('spill_ms_avg'), 1, 'n/a')}"
-             f" / restore {_fixed(nv.get('restore_ms_avg'), 1, 'n/a')} ms", width)
-    return y + 1
+    y = _draw_parts(stdscr, y, x, width, "NVMe I/O (rank 0):", [
+        f"written {_n(nv.get('bytes_written'), format_bytes)}B",
+        f"read {_n(nv.get('bytes_read'), format_bytes)}B",
+        f"failures {_n(nv.get('failures'))}",
+        f"avg spill {_avg_ms_txt(nv.get('spill_ms_avg'))} / restore {_avg_ms_txt(nv.get('restore_ms_avg'))} ms"])
+    return y
 
 
 def _draw_latency(stdscr, y, x, width, cur):
@@ -943,50 +986,50 @@ def _draw_latency(stdscr, y, x, width, cur):
                                        fmt=format_num)),
     )
     for label, value in rows:
-        draw_row(stdscr, y, x, _label(label), value, width,
-                 value_color=COLOR_DIM if value.startswith("n/a") else COLOR_VALUE)
-        y += 1
+        # the " · " in the split rows is the only place a wrap may happen
+        y = _draw_parts(stdscr, y, x, width, label, value.split(" · "),
+                        value_color=COLOR_DIM if value.startswith("n/a") else COLOR_VALUE)
     draw_box_end(stdscr, y, x, width)
     return y + 1
 
 
-def _draw_requests(stdscr, y, x, width, cur, first, last):
+def _draw_requests(stdscr, y, x, width, cur):
     draw_box_start(stdscr, y, x, width, "Requests & admission")
     y += 1
-    # requests_total counts requests once even with n > 1; the finish reasons
-    # count choices (docs: "Prefill progress")
-    draw_row(stdscr, y, x, _label("Requests:"),
-             f"{_n(cur.get('requests_total'))} admitted   finished choices: "
-             f"{_fmt_map(cur.get('finished') or {}, FINISH_ORDER)}"
-             f"   tool calls {_n(cur.get('tool_calls_total'))}", width)
-    y += 1
+    # requests_total is incremented before the shed check (enqueue_group), so
+    # it counts requests reaching admission, overload rejections included, once
+    # even with n > 1; the finish reasons count choices (docs: "Prefill progress")
+    y = _draw_parts(stdscr, y, x, width, "Requests:", [
+        f"{_n(cur.get('requests_total'))} reached admission (shed included)",
+        f"tool calls {_n(cur.get('tool_calls_total'))}"])
+    y = _draw_parts(stdscr, y, x, width, "Finished choices:",
+                    _fmt_map(cur.get("finished") or {}, FINISH_ORDER, sep="\0").split("\0"), sep="  ")
     failed = _finite(cur.get("requests_failed_total"))
-    draw_row(stdscr, y, x, _label("Refused / cut:"),
-             f"shed {_n(cur.get('requests_shed_total'))} (503)"
-             f" · pool-cut {_n(cur.get('requests_shed_pool_total'))}"
-             f" · cancelled {_n(cur.get('requests_cancelled_total'))}"
-             f" · failed {_n(failed)}"
-             f" · rejected {_n(cur.get('requests_rejected_total'))} (4xx)", width,
-             value_color=COLOR_RED if failed else COLOR_VALUE)
-    y += 1
+    # shed = 503 at the door or at admission; rejected = 400-class refusals
+    y = _draw_parts(stdscr, y, x, width, "Refused / cut:", [
+        f"shed {_n(cur.get('requests_shed_total'))} (503)",
+        f"pool-cut {_n(cur.get('requests_shed_pool_total'))}",
+        f"cancelled {_n(cur.get('requests_cancelled_total'))}",
+        f"failed {_n(failed)}",
+        f"rejected {_n(cur.get('requests_rejected_total'))} (4xx)"],
+        value_color=COLOR_RED if failed else COLOR_VALUE)
     # Soft objectives: a miss is not an engine error.
-    draw_row(stdscr, y, x, _label("Latency targets:"),
-             f"first token {_ms_txt(cur.get('admission_first_token_target_ms'))}"
-             f" → {_n(cur.get('first_token_target_misses_total'))} misses"
-             f"   decode gap {_ms_txt(cur.get('admission_decode_gap_target_ms'))}"
-             f" → {_n(cur.get('decode_gap_target_misses_total'))} misses   (soft)", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Latency targets:", [
+        f"first token {_ms_txt(cur.get('admission_first_token_target_ms'))}"
+        f" → {_n(cur.get('first_token_target_misses_total'))} misses",
+        f"decode gap {_ms_txt(cur.get('admission_decode_gap_target_ms'))}"
+        f" → {_n(cur.get('decode_gap_target_misses_total'))} misses",
+        "(soft)"], sep="   ")
     adm = cur.get("admission") or {}
     auto = adm.get("prefill_budget_automatic")
     auto_txt = "automatic" if auto is True else "fixed" if auto is False else "n/a"
     limit = _finite(cur.get("prefill_adaptive_limit_tokens"))
     limit_txt = "n/a" if limit is None else ("0 (fixed budgeting)" if limit == 0 else format_num(limit))
-    draw_row(stdscr, y, x, _label("Prefill budget:"),
-             f"busy {_i(cur.get('admission_prefill_budget_tokens'))}"
-             f" / idle {_i(cur.get('admission_prefill_idle_budget_tokens'))} tok, {auto_txt}"
-             f" · limit {limit_txt}"
-             f" · early admission {_onoff(cur.get('admission_prefill_early_admission'))}", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Prefill budget:", [
+        f"busy {_i(cur.get('admission_prefill_budget_tokens'))}"
+        f" / idle {_i(cur.get('admission_prefill_idle_budget_tokens'))} tok, {auto_txt}",
+        f"limit {limit_txt}",
+        f"early admission {_onoff(cur.get('admission_prefill_early_admission'))}"])
     # computed/available = offered work executed once unused final-tail
     # capacity is removed; computed/budget also counts capacity left when
     # prompts finish (docs/operations.md). Budgeted advances only.
@@ -998,18 +1041,17 @@ def _draw_requests(stdscr, y, x, width, cur, first, last):
     # decoders, none measured or fixed budgeting (HELP text), so 0 is "none"
     dpass = _finite(cur.get("prefill_decode_pass_ms"))
     dpass_txt = "n/a" if dpass is None else ("none" if dpass == 0 else f"{dpass:.1f} ms")
-    draw_row(stdscr, y, x, _label("Prefill chunks:"),
-             f"computed {_pct(comp, avail)} of available, {_pct(comp, budget)} of budget"
-             f" · decode pass {dpass_txt}", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Prefill chunks:", [
+        f"computed {_pct(comp, avail)} of available, {_pct(comp, budget)} of budget",
+        f"decode pass {dpass_txt}"])
     hist = cur.get("hist") or {}
     pq, pw = hist.get("prep_queue") or ({}, None, None), hist.get("prep_work") or ({}, None, None)
     payload = _finite(cur.get("preparation_payload_bytes"))
-    draw_row(stdscr, y, x, _label("Preparation:"),
-             f"{_i(cur.get('preparation_workers'))} workers · {_i(cur.get('preparation_pending'))} pending"
-             f" · {'n/a' if payload is None else format_bytes(payload) + 'B'} payload"
-             f" · stage wait {_ms_fine(_div(pq[2], pq[1]))} / work {_ms_fine(_div(pw[2], pw[1]))}", width)
-    y += 1
+    y = _draw_parts(stdscr, y, x, width, "Preparation:", [
+        f"{_i(cur.get('preparation_workers'))} workers",
+        f"{_i(cur.get('preparation_pending'))} pending",
+        f"{'n/a' if payload is None else format_bytes(payload) + 'B'} payload",
+        f"stage wait {_n(_div(pq[2], pq[1]), _lat)} / work {_n(_div(pw[2], pw[1]), _lat)}"])
     draw_box_end(stdscr, y, x, width)
     return y + 1
 
@@ -1034,21 +1076,22 @@ def _draw_world(stdscr, y, x, width, cur, first, last):
             win = _scale(_div(_delta(l_ranks[rank], f_ranks[rank], "decode_step_seconds_total"),
                               _delta(l_ranks[rank], f_ranks[rank], "decode_steps_total")), 1000.0)
         age = _finite(r.get("snapshot_age_seconds"))
-        draw_row(stdscr, y, x, _label(f"rank {rank}:", 8),
-                 f"step {_fixed(win)} ms (lifetime {_fixed(life, 1, 'n/a')})"
-                 f" · prefill {_n(r.get('prefill_seconds_total'), lambda v: f'{v:.1f}s')}"
-                 f" · {_n(r.get('collectives_total'))} collectives"
-                 f" · age {_n(age, format_latency)}", width)
-        y += 1
+        y = _draw_parts(stdscr, y, x, width, f"rank {rank}:", [
+            f"step {_fixed(win)} ms (lifetime {_fixed(life, 1, 'n/a')})",
+            f"prefill {_n(r.get('prefill_seconds_total'), lambda v: f'{v:.1f}s')}",
+            f"{_n(r.get('collectives_total'))} collectives",
+            f"age {_n(age, format_latency)}"], label_width=8)
     try:
         world = int((cur.get("build") or {}).get("world_size"))
     except (TypeError, ValueError):
         world = None
     if world is not None and ranks and world > len(ranks):
-        # rank 0 appends only its own families; peers serve theirs on the
-        # deployment's ports.metrics listener, which this view does not poll
-        draw_row(stdscr, y, x, "", f"{world - len(ranks)} peer rank(s) publish on their own "
-                 f"ports.metrics listener (not polled here)", width, value_color=COLOR_DIM)
-        y += 1
+        # rank 0 appends only its own families; a peer serves no HTTP API and
+        # has a listener only when the deployment sets ports.metrics (off by
+        # default), so this cannot claim the peers publish anything
+        y = _draw_parts(stdscr, y, x, width, "", [
+            f"{world - len(ranks)} peer rank(s) not shown",
+            "(only on a ports.metrics listener, if configured)"],
+            sep=" ", value_color=COLOR_DIM, label_width=0)
     draw_box_end(stdscr, y, x, width)
     return y + 1

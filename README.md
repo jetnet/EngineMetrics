@@ -371,20 +371,26 @@ the port, as a restart and drops the rate window. The scheduler publishes its
 counters once per engine pass, so each sample is dated at poll time minus
 `dgpp_scheduler_snapshot_age_seconds`: a long synchronous prefill can hold that
 snapshot seconds old, and the next fresh sample must not squeeze all that work
-into one poll interval. The formulas follow the engine's own stats log line
-(`src/serve/serve_stats.cpp`):
+into one poll interval. When the counters span less than half the poll gap (the
+newer snapshot went stale during it), the rate is shown as `—` instead of a
+spike, as the engine's own stats line closes no interval shorter than its
+period. The formulas follow that stats log line (`src/serve/serve_stats.cpp`):
 
 - **PP (wall)** = Δ`dgpp_prompt_tokens_computed_total` / Δt (attached prefixes
   excluded); **engine** PP = the same tokens / Δ`dgpp_prefill_seconds_total`.
 - **TG (wall)** = Δ`dgpp_generation_tokens_total` / Δt; **pace** =
   Δ`dgpp_decode_step_seconds_total` per generated token and per decode pass.
+  Generated tokens include each prefill's first token, as in the engine's line.
 - **Engine time** = Δdecode and Δprefill seconds as a share of wall time.
   `dgpp_mixed_seconds_total` (passes sharing a walk with prefill) is inside both,
-  so the shares can add up past 100%; the counters move in whole passes, so a
-  short window can also read a little above 100% for decode alone.
+  so the shares can add up past 100%. The poll time comes from the dashboard's
+  clock, so each poll's varying network delay stays in the estimate and a short
+  window can read a little above 100% for decode alone.
 - **MTP acceptance** = Δaccepted / Δdraft tokens (`dgpp_spec_decode_*`), per
-  position from the `{position}` families; **yield** = generated tokens /
-  `dgpp_decode_rows_total` (tokens per request-pass, 1 to 1 + depth).
+  position from the `{position}` families; **yield ≈** = generated tokens /
+  `dgpp_decode_rows_total` (tokens per request-pass). The numerator also counts
+  each prefill's first token, which no decode row produced, so the ratio is
+  approximate and can exceed 1 + depth.
 - **Batch** = decode rows per pass, padded rows / graph rows
   (`dgpp_decode_batch_*`), launches by graph capacity (zero buckets hidden: all
   sixteen are always published).
@@ -403,10 +409,17 @@ into one poll interval. The formulas follow the engine's own stats log line
 - **Prefill chunks** = computed / available and computed / budget tokens of the
   budgeted advances, as `docs/operations.md` defines them. **Latency targets** are
   soft objectives: a miss is not an engine error.
-- **Failure**: `dgpp_engine_failed = 1` turns the status red and shows the reason
-  from the 503 `/health` body.
+- **Requests** = `dgpp_requests_total`, which the engine increments before its
+  shed check: requests that reached admission, 503 overload rejections included.
+- **Failure**: `dgpp_engine_failed = 1` (or JSON `service.engine_failed`) turns
+  the status red and shows the reason from the 503 `/health` body; when neither
+  is published (a peer listener), the status reads `n/a`, not `OK`.
 - **Honest gaps**: `n/a` when the engine publishes nothing usable (NaN and
-  Infinity included), `—` when a window has no progress.
+  Infinity included), `—` when a window has no progress. Engine placeholders are
+  gaps too: the NVMe average op times are `0.0` until rank 0 has run an op, and
+  `kv_cache_usage_perc` is `0.0` for a 0-block pool.
+- **Layout**: a row whose fields do not fit the terminal width wraps onto a
+  continuation row instead of being cut off.
 
 ## Notes
 

@@ -1195,6 +1195,7 @@ if __name__ == "__main__":
         # qwen3.8-flash-next) through the real text and JSON parsers: only
         # common.http_get is replaced, so every parse path runs
         import copy
+        from collections import deque
         import engines.common as _common
         _common.http_get = dgpp_server()
         cur = dgpp.sample("localhost", 8045)
@@ -1271,7 +1272,7 @@ if __name__ == "__main__":
         mtp = row(scr, "MTP acceptance:")
         assert "window 80.0%" in mtp and "lifetime 90.2%" in mtp, mtp   # 40/50, 4987/5526
         assert "p1 90.2% [80.0%]" in row(scr, "By position:"), row(scr, "By position:")
-        assert "window 2.00" in row(scr, "Yield:"), row(scr, "Yield:")   # 100 / 50 rows
+        assert "window 2.00" in row(scr, "Yield ≈:"), row(scr, "Yield ≈:")   # 100 / 50 rows
         batch = row(scr, "Batch (window):")
         assert "2.00 req/pass" in batch and "padded rows 10.0%" in batch, batch
         assert "mixed 20.0% of passes" in batch, batch                  # 5 / 25
@@ -1283,16 +1284,57 @@ if __name__ == "__main__":
         assert "58.7%" in row(scr, "slot 1 165.9K/282.6K"), row(scr, "slot 1")
         assert "(n=83)" in row(scr, "TTFT (door→1st tok):"), row(scr, "TTFT (door")
         assert "hit avg 464ms" in row(scr, "by prefix cache:"), row(scr, "by prefix cache:")
-        assert "eos 80 · others 0" in row(scr, "Requests:"), row(scr, "Requests:")
-        assert "wait 0.14 ms" in row(scr, "Preparation:"), row(scr, "Preparation:")
+        # requests_total is counted before the shed check: never "admitted"
+        assert "83 reached admission (shed included)" in row(scr, "Requests:"), row(scr, "Requests:")
+        assert "eos 80  others 0" in row(scr, "Finished choices:"), row(scr, "Finished choices:")
+        assert "wait 0.14ms" in row(scr, "Preparation:"), row(scr, "Preparation:")
         assert "computed 92.7% of available, 22.4% of budget" in row(scr, "Prefill chunks:"), \
             row(scr, "Prefill chunks:")                                  # 40340/43500, /179788
         assert "step 60.0 ms (lifetime 73.4)" in row(scr, "rank 0:"), row(scr, "rank 0:")  # 143.99 s / 1,961
         assert "age 56ms" in row(scr, "rank 0:"), row(scr, "rank 0:")
-        assert any("1 peer rank(s)" in l for l in scr.buf), scr.buf
+        peer = next(l for l in scr.buf if "1 peer rank(s)" in l)
+        assert "if configured" in peer, peer       # listeners are off by default
         assert any("floor 1,024 tok · head cuts on · partial hits on" in l for l in scr.buf), scr.buf
         assert row(scr, "NVMe tier:").split(":", 1)[1].strip() == "off", row(scr, "NVMe tier:")
         print("window: OK")
+
+        # worst-case widths: a long-running engine's counters (6+ digits),
+        # depth-8 MTP, every finish reason, all 16 graph buckets, an enabled
+        # NVMe tier and four prefills. Rows must wrap, never clip.
+        wide = copy.deepcopy(later)
+        gauges = ("kv_pool_blocks_total", "dgpp_rank_kv_pool_blocks_total")
+        for key, value in list(wide.items()):
+            if isinstance(value, float) and key.endswith(("_total", "_count", "_sum")) and key not in gauges:
+                wide[key] = value * 1234.567 + 123456.0
+        wide["spec_decode_depth"] = 8.0
+        wide["pos_attempts"] = {p: 9.87654e6 - p * 1e5 for p in range(8)}
+        wide["pos_accepts"] = {p: 7.65432e6 - p * 6e5 for p in range(8)}
+        wide["finished"] = {"eos": 123456.0, "stop": 12345.0, "length": 23456.0, "cancelled": 3456.0,
+                            "pool_exhausted": 4567.0, "none": 5678.0}
+        wide["replays_by_slots"] = {s: 123456.0 + s for s in range(1, 17)}
+        wide["nvme"] = {"enabled": True, "pages_total": 9876543, "pages_used": 8765432,
+                        "bytes_total": 9.8e12, "bytes_used": 8.7e12, "entries": 123456, "spills": 234567,
+                        "spilled": 234000, "spill_failed": 12345, "spill_skipped": 23456,
+                        "restores": 345678, "restored": 345000, "restore_failed": 12345,
+                        "tokens_restored": 9.87e9, "evictions": 123456, "pending": 1234,
+                        "worker_pending": 1234, "bytes_written": 9.8e12, "bytes_read": 8.7e12,
+                        "failures": 12345, "spill_ms_avg": 123.4, "restore_ms_avg": 234.5}
+        wide["prefill_reqs"] = [{"id": f"r{i}", "slot": float(i + 10), "prompt_tokens": 987654.0,
+                                 "processed_tokens": 876543.0, "cached_tokens": 765432.0,
+                                 "computed_tokens": 111111.0, "remaining_tokens": 111111.0,
+                                 "elapsed_ms": 360000.0} for i in range(4)]
+        wide["ranks"] = {r: dict(wide["ranks"][0], collectives_total=9.87e9, prefill_seconds_total=123456.7)
+                         for r in range(2)}
+        wide["build"] = dict(wide["build"], world_size="4")
+        scr = FakeScr()
+        dgpp.draw(scr, wide, None, [wide], time.time() - 60, "localhost", 8045, 2, wide["model"],
+                  rate_hist=deque([(wide["t"] - 2, 1.0, 2.0), (wide["t"], 3.0, 4.0)]))
+        clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
+        assert not clipped, clipped
+        assert any("p8 " in l for l in scr.buf), scr.buf              # all positions shown
+        assert any("16:123.5K" in l for l in scr.buf), scr.buf        # all buckets shown
+        assert any("none 5.7K" in l for l in scr.buf), scr.buf        # every finish reason shown
+        print("wide frame: OK")
 
         # the earlier capture (glm-5.3-flash on the same port) parses as well
         _common.http_get = dgpp_server("dgpp-prometheus-1.txt", "dgpp-metrics-1.json")
@@ -1324,14 +1366,32 @@ if __name__ == "__main__":
         assert cur["busy"] is None and cur["json"] is False, cur
         scr = FakeScr()
         dgpp.draw(scr, cur, None, [cur], time.time() - 60, "localhost", 8045, 2, "m", rate_hist=deque())
-        assert "n/a (occupancy gauges incomplete)" in row(scr, "Status:"), row(scr, "Status:")
+        status = row(scr, "Status:")
+        assert "n/a (occupancy gauges incomplete)" in status, status
+        # no engine_failed evidence anywhere: the status must not claim OK
+        assert "engine_failed not reported" in status and "OK" not in status, status
         assert "n/a (engine reports no usable pool gauges)" in row(scr, "KV blocks:"), row(scr, "KV blocks:")
         assert "running n/a/n/a" in row(scr, "Slots:"), row(scr, "Slots:")
         # (2) no JSON form: the JSON-only rows state the gap
         assert "n/a (JSON /metrics unavailable)" in row(scr, "Prefill:"), row(scr, "Prefill:")
         assert "n/a (JSON /metrics unavailable)" in row(scr, "NVMe tier:"), row(scr, "NVMe tier:")
-        assert not any("nan" in l.lower() or "inf " in l.lower() for l in scr.buf), scr.buf
+        # format_num(inf) renders "infB" and nan "nan": neither may appear
+        import re
+        leaked = [l for l in scr.buf if re.search(r"\b(nan|inf)", l.lower())]
+        assert not leaked, leaked
         print("nan/inf + no JSON: OK")
+
+        # (2b) a 0-block pool: the engine's kv_cache_usage_perc is a placeholder
+        # 0.0 there, so the bar must not show 0.0%
+        dgpp.fetch_metrics_labeled = prom(kv_pool_blocks_total=0.0, kv_pool_blocks_in_use=0.0,
+                                          kv_cache_usage_perc=0.0, engine_failed=0.0)
+        empty_pool = dgpp.sample("localhost", 8045)
+        scr = FakeScr()
+        dgpp.draw(scr, empty_pool, None, [empty_pool], time.time() - 60, "localhost", 8045, 2, "m",
+                  rate_hist=deque())
+        assert "n/a (pool reports 0 blocks)" in row(scr, "KV blocks:"), row(scr, "KV blocks:")
+        assert not any("KV blocks in use" in l for l in scr.buf), scr.buf
+        print("empty pool: OK")
 
         # (3) busy has three branches; each one pinned
         for values, expected, label in (
@@ -1339,13 +1399,13 @@ if __name__ == "__main__":
                 ({"num_requests_running": 0.0}, None, "n/a (occupancy gauges incomplete)"),
                 ({"num_requests_running": 0.0, "num_requests_waiting": 0.0,
                   "num_requests_prefilling": 0.0}, False, "IDLE")):
-            dgpp.fetch_metrics_labeled = prom(**values)
+            dgpp.fetch_metrics_labeled = prom(engine_failed=0.0, **values)
             sampled = dgpp.sample("localhost", 8045)
             assert sampled["busy"] is expected, (values, sampled["busy"])
             scr = FakeScr()
             dgpp.draw(scr, sampled, None, [sampled], time.time() - 60, "localhost", 8045, 2, "m",
                       rate_hist=deque())
-            assert f"({label})" in row(scr, "Status:"), row(scr, "Status:")
+            assert f"Status: OK ({label})" in row(scr, "Status:"), row(scr, "Status:")
         print("busy branches: OK")
 
         # (4) a failed engine: the status names the /health failure reason
@@ -1361,6 +1421,15 @@ if __name__ == "__main__":
         dgpp.draw(scr, dgpp.sample("localhost", 8045), None, [failed], time.time() - 60,
                   "localhost", 8045, 2, "m", rate_hist=deque())
         assert "FAILED  dgpp_engine_failed = 1" in row(scr, "Status:"), row(scr, "Status:")
+        # the JSON fallback: no dgpp_engine_failed gauge, service.engine_failed true
+        dgpp.fetch_metrics_labeled = prom(num_requests_running=0.0)
+        dgpp.fetch_json = lambda h, p, path: {"scheduler": {}, "service": {"engine_failed": True}}
+        dgpp._health = lambda h, p: {"status": "failed", "error": "journal divergence at tick 9"}
+        via_json = dgpp.sample("localhost", 8045)
+        assert via_json["failed"] is True and via_json["failure"] == "journal divergence at tick 9", via_json
+        dgpp.fetch_json = lambda h, p, path: {"scheduler": {}, "service": {"engine_failed": False}}
+        assert dgpp.sample("localhost", 8045)["failed"] is False
+        dgpp.fetch_json = lambda h, p, path: None
         dgpp._health = real_health
         print("engine failure: OK")
 
@@ -1376,6 +1445,9 @@ if __name__ == "__main__":
         urllib.request.urlopen = urlopen_503
         assert dgpp._health("localhost", 8045)["error"] == "bus watchdog"
         urllib.request.urlopen = real_urlopen
+        # _health goes through common.http_get, so the fixture server answers it
+        _common.http_get = dgpp_server()
+        assert dgpp._health("localhost", 8045) == {"status": "ok", "model": "qwen3.8-flash-next"}
         print("503 health body: OK")
 
         # (6) a server without the text route, while JSON answers: the DOWN
@@ -1436,6 +1508,47 @@ if __name__ == "__main__":
         assert len(state["history"]) == 1, len(state["history"])
         print("counter reset: OK")
 
+        # (8b) a new build on the same model with counters that happen to be
+        # higher: only git_sha tells the lifetimes apart
+        prev_s = {"t": 1.0, "model": "m", "build": {"git_sha": "aaa"}, "generation_tokens_total": 10.0}
+        same = {"t": 3.0, "model": "m", "build": {"git_sha": "aaa"}, "generation_tokens_total": 20.0}
+        other = {"t": 3.0, "model": "m", "build": {"git_sha": "bbb"}, "generation_tokens_total": 20.0}
+        assert not dgpp._restarted(prev_s, same) and dgpp._restarted(prev_s, other)
+        print("git_sha restart: OK")
+
+        # (8c) no model_name label (e.g. a stripped exposition): the header
+        # falls back to /health once, not on every tick
+        probes = []
+        dgpp.fetch_metrics_labeled = lambda h, p, keep_buckets=False, path="/metrics": (
+            {"_error": None}, {"dgpp_generation_tokens_total": [({}, 1.0)]}, None)
+        dgpp._health = lambda h, p: probes.append(1) or {"status": "ok", "model": "from-health"}
+        state = {"start_time": time.time(), "prev": None, "history": deque(maxlen=15),
+                 "rate_hist": deque(), "model_name": None}
+        for _ in range(3):
+            scr = FakeScr()
+            dgpp.tick(scr, args, state)
+        assert state["model_name"] == "from-health" and len(probes) == 1, (state["model_name"], probes)
+        assert "Model: from-health" in scr.buf[2], scr.buf[2]
+        dgpp._health = real_health
+        print("health model fallback: OK")
+
+        # (8d) a peer listener: only dgpp_rank_* families (labelled rank="1")
+        # and no JSON form; the frame draws with gaps and its rank row
+        dgpp.fetch_metrics_labeled = lambda h, p, keep_buckets=False, path="/metrics": (
+            {"_error": None},
+            {"dgpp_rank_decode_steps_total": [({"rank": "1"}, 100.0)],
+             "dgpp_rank_decode_step_seconds_total": [({"rank": "1"}, 7.0)],
+             "dgpp_rank_ticks_total": [({"rank": "1"}, 120.0)],
+             "dgpp_rank_snapshot_age_seconds": [({"rank": "1"}, 0.5)]}, None)
+        dgpp.fetch_json = lambda h, p, path: None
+        peer = dgpp.sample("localhost", 29972)
+        assert peer["failed"] is None and peer["ranks"][1]["ticks_total"] == 120.0, peer
+        scr = FakeScr()
+        dgpp.draw(scr, peer, None, [peer], time.time() - 60, "localhost", 29972, 2, None, rate_hist=deque())
+        assert "engine_failed not reported" in row(scr, "Status:"), row(scr, "Status:")
+        assert "lifetime 70.0" in row(scr, "rank 1:"), row(scr, "rank 1:")      # 7 s / 100 steps
+        print("peer listener: OK")
+
         # (9) counters that vanish, then reappear: gaps, no KeyError, no spike
         state = {"start_time": time.time(), "prev": None, "history": deque(maxlen=15),
                  "rate_hist": deque(), "model_name": "m"}
@@ -1463,7 +1576,42 @@ if __name__ == "__main__":
                   rate_hist=deque())
         assert speed(row(scr, "Decode TG (wall):"), "Decode TG (wall):") == 100.0, row(scr, "Decode TG")
         assert "decode 100%" in row(scr, "Engine time (window):"), row(scr, "Engine time")
+        # the reverse: the newer snapshot went stale 30 ms into a 2 s gap, so 3
+        # tokens span 0.03 s of counters; that must be a gap, not 100 tok/s
+        fresh = {"t": 1000.0, "_error": None, "scheduler_snapshot_age_seconds": 0.01,
+                 "generation_tokens_total": 100.0}
+        stalled = {"t": 1002.0, "_error": None, "scheduler_snapshot_age_seconds": 1.98,
+                   "generation_tokens_total": 103.0}
+        scr = FakeScr()
+        dgpp.draw(scr, stalled, fresh, [fresh, stalled], time.time() - 60, "localhost", 8045, 2, "m",
+                  rate_hist=deque())
+        assert "— tok/s" in row(scr, "Decode TG (wall):"), row(scr, "Decode TG")
+        # one snapshot seen twice during a stall, with +/- 5 ms of poll jitter:
+        # both read as a gap instead of flickering between 0.0 and a gap
+        for age in (2.005, 1.995):
+            again = {"t": 1002.0, "_error": None, "scheduler_snapshot_age_seconds": age,
+                     "generation_tokens_total": 100.0}
+            base = {"t": 1000.0, "_error": None, "scheduler_snapshot_age_seconds": 0.0,
+                    "generation_tokens_total": 100.0}
+            scr = FakeScr()
+            dgpp.draw(scr, again, base, [base, again], time.time() - 60, "localhost", 8045, 2, "m",
+                      rate_hist=deque())
+            assert "— tok/s" in row(scr, "Decode TG (wall):"), (age, row(scr, "Decode TG"))
         print("stale snapshot: OK")
+
+        # a per-position counter that went backwards inside the window (an
+        # undetected restart) yields a gap, never a negative percentage
+        # (attempts already past their old value, accepts still below theirs:
+        # a positive denominator, so only the guard stops -395.0%)
+        back_a = {"t": 1000.0, "_error": None, "pos_attempts": {0: 500.0}, "pos_accepts": {0: 400.0}}
+        back_b = {"t": 1002.0, "_error": None, "pos_attempts": {0: 600.0}, "pos_accepts": {0: 5.0}}
+        scr = FakeScr()
+        dgpp.draw(scr, back_b, back_a, [back_a, back_b], time.time() - 60, "localhost", 8045, 2, "m",
+                  rate_hist=deque())
+        assert "p1 0.8% [—]" in row(scr, "By position:"), row(scr, "By position:")   # 5 / 600
+        # sub-millisecond averages keep two decimals instead of reading as 0ms
+        assert dgpp._hist_txt(({}, 10.0, 0.004)).startswith("avg 0.40ms"), dgpp._hist_txt(({}, 10.0, 0.004))
+        print("window guards: OK")
 
         # (10) histogram guards: a layout mismatch between label sets, a
         # duplicate bound and a non-numeric bound make the histogram unusable
@@ -1504,7 +1652,7 @@ if __name__ == "__main__":
         scr = FakeScr()
         dgpp.draw(scr, live, None, [live], time.time() - 60, "localhost", 8045, 2, "m", rate_hist=deque())
         bar = row(scr, "slot 0 250/1.0K")
-        assert "25.0%" in bar and "cached 100 · left 750 · 1.50s" in bar, bar
+        assert "25.0%" in bar and "100 cached, 750 left, 1.50s" in bar, bar
         assert "n/a (prompt size not reported)" in row(scr, "slot 1 10/n/a"), row(scr, "slot 1")
         pages = row(scr, "NVMe pages used:")
         assert "25.0%" in pages and "50.0GB / 200.0GB · 4 entries" in pages, pages
@@ -1514,9 +1662,15 @@ if __name__ == "__main__":
         assert "2/3 committed (failed 1) · 9.0K tok restored" in restores, restores
         assert "ops pending 0 / worker 1" in restores, restores
         assert "avg spill 41.5 / restore 12.4 ms" in row(scr, "NVMe I/O (rank 0):"), row(scr, "NVMe I/O")
-        # only the rows this case exercises: the rest of this frame is all n/a
-        clipped = [l for l in scr.buf if l.startswith(("│ NVMe", "│ slot")) and len(l) >= scr.w]
+        clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
         assert not clipped, clipped
+        # an enabled tier with no ops yet: the engine's avg() emits 0.0 for a
+        # zero op count, which must read as a gap, not as a 0.0 ms measurement
+        snap["nvme_cache"].update(spill_ms_avg=0.0, restore_ms_avg=0.0)
+        scr = FakeScr()
+        dgpp.draw(scr, dgpp.sample("localhost", 8045), None, [live], time.time() - 60, "localhost", 8045, 2,
+                  "m", rate_hist=deque())
+        assert "avg spill n/a / restore n/a ms" in row(scr, "NVMe I/O (rank 0):"), row(scr, "NVMe I/O")
         print("prefill progress + NVMe: OK")
 
         # (12) auto-detection, through common.http_get so detect_backend's own
