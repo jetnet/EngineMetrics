@@ -95,7 +95,7 @@ exporter, no dependencies.
 | **Splash** | `splash_*` keys in `/metrics` (dashboard reads the JSON `/status` mirror) | Live PP/TG (engine-time + wall-clock, delta-sampled), 120s sparklines, scheduler streams + decode batch-width mix (b1–b4), admission queue, KV page-pool occupancy + extent stats, prompt-cache hit rate + state store, memory governor + thermal state, TTFT/ITL p50/p95, DFlash2 draft acceptance, last-batch detail, device card (chip/GPU cores/ANE split) |
 | **HyperFlare** | `flare_*` keys in `/metrics` | Live PP/TG (wall-clock, delta-sampled), engine's own 60s TG gauge, 120s sparklines, request slots + HTTP admission, KV page pool with checkpoint retention split, snapshot pool, GPU and host prefix-cache hit rates, host store tiers (DRAM/NVMe), copy-out/copy-in bytes, host lookup histograms (missing tokens, estimated prefill/transfer p50–p99), speculative decode acceptance + planned verification depth (window deltas), drafts by source and depth, scheduler executions by reason with per-execution time, CUDA graph launches by kind, HTTP requests by API, first-response median from the `/metrics?format=json` mirror, model card from `/v1/models` |
 | **DGPP** | JSON `/metrics` with `scheduler` + `service` sections (rank 0), or `dgpp_*` keys in `/metrics` (a peer's `ports.metrics` listener) | Live PP/TG (wall-clock, delta-sampled, dated by the scheduler snapshot age) with the engine's own pace (ms/tok, ms/step), engine time share (decode/prefill/mixed), 120s sparklines, slots + admission queue, live prefill progress bars from `prefill.requests`, KV block pool, MTP acceptance (window + lifetime, per draft position) and tokens per request-pass, decode-graph batch shape (rows/pass, padded rows, launches by graph capacity), prefix cache (hits, cached prompt share, entries, snapshot kinds, arena copy times, skip reasons) + NVMe cold tier, TTFT (split by prefix-cache hit/miss), queue, prefill, decode, E2E, TPOT, ITL and step-time p50/p90/p99 from the histograms, request outcomes by finish reason, latency-target misses, prefill budget and chunk utilisation, preparation workers, per-rank step time and collectives, engine-failure reason from `/health` |
-| **veloGB10** | `velogb10_*` keys in `/metrics` | Live KV-position growth of running requests (every scheduler step; prefill and decode together), 120s sparklines of that growth and of the engine's per-request decode (TG/req) and prompt/TTFT (PP/req) rates, finished-request gen/prompt tok/s and the engine's own per-request decode/prefill tok/s over the window, scheduler rounds/s and the step interval p50/p90 from `/health`, running/waiting requests and lanes holding KV, KV positions (in use, peak, kept for the prefix cache, per lane, longest context vs the window, bytes allocated at boot, KV-pool backing), speculation acceptance and yield (window + lifetime), rounds by lane-pack arm, MTP off/re-probe counts, cached prompt share, prefix pool, turn resume and SSD spill counters, TTFT/E2E/decode/prefill histograms with p50/p90/p99, finish reasons, over-cap and backlog counters, host memory, thermal state and leak tripwires, a dead-engine (503 `/health`) and stall warning, model card from `/v1/models` |
+| **veloGB10** | `velogb10_*` keys in `/metrics` | Live KV-position growth of the lanes busy at both polls (every scheduler step; prefill and decode together), 120s sparklines of that growth and of the engine's per-request decode (TG/req) and prompt/TTFT rates, finished-request gen/prompt tok/s and the engine's own per-request decode and prompt/TTFT tok/s over the window, scheduler rounds/s and the step interval p50/p90 from `/health`, running/waiting requests and lanes holding KV, KV positions (in use, peak, kept for the prefix cache, per lane, longest context vs the window, bytes allocated at boot, KV-pool backing), speculation acceptance and yield (window + lifetime), rounds by lane-pack arm, MTP off/re-probe counts, cached prompt share, prefix pool, turn resume and SSD spill counters, TTFT/E2E/decode/prefill histograms with p50/p90/p99, finish reasons, over-cap and backlog counters, host memory, thermal state and leak tripwires, a dead-engine (503 `/health`) and stall warning, model card from `/v1/models` |
 
 Auto-detection can be overridden with `--engine {vllm,tensorfold,mlx-serve,omlx,splash,hyperflare,dgpp,velogb10}`.
 
@@ -450,38 +450,56 @@ depends on which group it uses:
 So the dashboard shows both kinds, each named for what it measures:
 
 - **KV growth (live)** = Σ over lanes of Δ`velogb10_kv_lane_positions_used` / Δt,
-  for lanes that held a request at both polls. A lane's position is its
-  request's prompt (prefilled so far, a prefix served from the cache
-  included) plus the tokens it generated, so the growth combines prefill and
-  decode work. If a lane's position dropped, the lane switched requests between
-  the polls, and the dashboard leaves that lane out of the interval. A request that
-  started on a free lane counts from its second poll, so short requests are
-  undercounted. On a live server with 2 concurrent streams, the dashboard
-  measured 105–118 positions/s, and the clients measured 114 tok/s.
+  for the lanes that held a request at both polls and whose position did not
+  drop. A lane's position is its request's prompt (prefilled so far, a prefix
+  served from the cache included) plus the tokens it generated, so the growth
+  combines prefill and decode work. A lane that held a request at only one of
+  the polls (the request started or ended in between) or whose position
+  dropped (it switched requests) is left out, and the row names how many lanes
+  were left out. When no lane is counted but some lane changed, the rate is `—`,
+  because the work is unknown; it is never shown as 0. So each request's first and last
+  interval is missing, and short requests are undercounted. A lane that
+  switched requests and still grew is counted, and then its growth can include
+  the new request's cached prefix. On a live server with 2 concurrent streams,
+  the dashboard measured 105–118 positions/s, and the clients measured
+  114 tok/s.
 - **Finished (window)** = Δ generation and prompt token totals / window time:
   the tokens of the requests that finished inside the window.
 - **Per request (window)** = Δ`_sum` / Δ`_count` of the engine's
   `decode_tokens_per_second` histogram (each request's generated tokens after
   the first, over the time after its first token) and of
-  `prefill_tokens_per_second` (prompt tokens / TTFT, queueing included).
-- **Charts**: the server publishes no live counter that separates prefill from
-  generation. The engine counts every emitted token internally but does not
-  export that count, and both token totals move at request end. So the
-  `KV growth 120s` chart plots the live growth above, and `TG/req 120s` /
-  `PP/req 120s` plot the same per-request rates for each poll interval: the
-  mean over the requests that finished during that interval. `·` marks an
-  interval in which no request finished; the dashboard never plots it as 0. In a live check, each
+  `prefill_tokens_per_second`. The engine computes that one as the whole prompt
+  (the cached prefix included) / TTFT (queueing included), so it is not a pure
+  prefill speed. Each average shows its own `n`.
+- **Charts**: the server publishes no complete live counter of prefill or
+  generated tokens. The engine counts every emitted token internally but does
+  not export that count. Both token totals move at request end, and
+  `velogb10_spec_lanes_arm_tok_total` moves live but counts only metered steps
+  (2 or more busy lanes, no prefill in the step). So the `KV growth 120s` chart
+  plots the live growth above, and `TG/req 120s` / `Prompt/TTFT 120s` plot the
+  per-request rates above: each point is the mean over the requests that
+  finished since the previous chart point. A key press re-polls early, and the
+  chart drops that sample, so the base is the last chart point, not the
+  previous poll, and a request that finished in the dropped sample still
+  lands in the next point. `·` marks an interval in which no request finished;
+  the dashboard never plots it as 0. A window whose measured values are all 0 draws `▁`, not `·`.
+  The `[peak]` label is the maximum of the drawn points. In a live check, each
   TG/req point matched the decode rate that the client measured for the
   requests that finished in that interval (27.9, 40.9, and 46.9 = the mean of
   54.0 and 39.8 tok/s).
 - **Step interval** = `step_ms_p50/p90` from `/health`: the time between
   consecutive decode-step starts over the last 256 steps. Nothing resets the
-  previous timestamp between requests, so the first step of each request records
-  the idle gap before it.
+  previous timestamp between requests, so the first step after an idle gap
+  records that gap.
 - **Speculation**: acceptance = Δaccepted / Δdraft tokens; yield =
-  Δ`velogb10_spec_emitted_tokens_total` / Δ`velogb10_spec_rounds_total`; per the
-  HELP text, emitted = accepted + 1 per round, so the yield is the number of tokens one verify
-  forward delivers.
+  Δ`velogb10_spec_emitted_tokens_total` / Δ`velogb10_spec_rounds_total`, where
+  emitted = accepted + 1 per round (HELP text). On the EXL3 server a round is a
+  lane-round: `round_account` adds 1 per lane, so a packed verify that serves
+  two requests counts twice, and the yield is tokens per request-round, as in
+  the engine's own `[mtp-stats]` log line. The EXL3 server never publishes a
+  live `/health` speculation window (only the NVFP4 paths call
+  `tel::publish_*`), so the panel shows `none published` there instead of a
+  bare `none` that would read as "speculation off".
 - **Requests running/waiting**: the server computes running as `min(in flight,
   --max-batch)` from the HTTP handlers' in-flight count, which includes a request
   for its whole handler lifetime. **Lanes holding KV** counts lanes whose
@@ -496,17 +514,27 @@ So the dashboard shows both kinds, each named for what it measures:
   turn-resume counters are separate mechanisms: they can stay at 0 while lanes
   serve most of the cached prompt tokens.
 - **Status**: `DEAD` when `velogb10_engine_alive` is 0 or `/health` says `dead`.
-  `POSSIBLE STALL` follows the rule in `docs/OPERATIONS.md`:
+  `POSSIBLE STALL` (red) is exactly the rule in `docs/OPERATIONS.md`:
   `scheduler_busy == 1` and `scheduler_last_step_age_seconds > 120`. The HELP text
-  adds requests running > 0 for a stall during the first request's prefill. A
-  high age while the server is idle-waiting is expected and is not flagged.
+  adds a second case: requests running while nothing completes, a stall in the
+  first request's prefill. But a request that arrives after a long idle reads
+  running > 0 while the age still counts the idle time, which OPERATIONS.md
+  calls expected. So `CHECK` (amber) appears only when requests have also
+  stayed in flight for 120 s by the dashboard's own clock. A high age while
+  the server is idle-waiting is never flagged.
 - **Restarts**: `velogb10_uptime_seconds` going backwards, another build
   commit, or a cumulative counter going backwards drops the rate window and
   re-reads the model card.
 - **Honest gaps**: `n/a` when the server publishes nothing usable (NaN
   included). An engine that does not report KV positions (the NVFP4 server does
   not call `kv_pool_init`) shows `n/a` for the KV panel and the live growth. `—`
-  means that a window had no progress.
+  means that a window had no progress. The engine's placeholders are gaps too: the
+  thermal readings start at 0.0 and the soft/hard limits keep built-in defaults
+  until the thermal guard runs (`src/thermal.rs`), so they are shown only while
+  `velogb10_thermal_guard` is 1 and a reading is above 0. Under TP, the
+  allocated bytes (and the bytes per position) are the head process's share.
+- **Layout**: rows that do not fit the terminal width, the unboxed info row
+  included, wrap onto continuation rows instead of being cut off.
 
 ## Notes
 

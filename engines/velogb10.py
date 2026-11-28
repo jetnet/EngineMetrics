@@ -22,7 +22,7 @@ spikes when it finishes. The dashboard therefore shows two throughputs, each
 named for what it measures: the live growth of the KV positions held by
 running requests (prefill and decode together, every step), and the token
 rates of finished requests over the window, with the engine's own per-request
-decode and prefill rates from its histograms.
+decode and prompt/TTFT rates from its histograms.
 
 Counters restart with the process; velogb10_uptime_seconds going backwards
 (or a different build answering) drops the rate window instead of producing
@@ -43,7 +43,7 @@ from .common import (
     COLOR_TITLE, COLOR_VALUE, COLOR_WARN, append_rate_sample, draw_bar_row,
     draw_box_end, draw_box_start, draw_row, fetch_json, fetch_metrics_labeled,
     format_bytes, format_latency, format_num, format_speed, format_uptime,
-    quantile_strs, sparkline_fit,
+    quantile_strs, sparkline,
 )
 
 PREFIX = "velogb10_"
@@ -267,6 +267,7 @@ def tick(stdscr, args, state):
     if not state["model_name"] and not cur.get("_error"):
         state["model_name"], state["context_length"] = _model_card(args.host, args.port)
     if not cur.get("_error"):
+        cur["running_for"] = _running_for(prev, cur)
         state["history"].append(cur)
     draw(stdscr, cur, prev, state["history"], state["start_time"], args.host, args.port,
          args.interval, state["model_name"], rate_hist=state["rate_hist"],
@@ -315,28 +316,57 @@ def _div(num, den):
     return num / den
 
 
-def _kv_growth(old, new):
-    """KV positions added between two polls by lanes that held a request at
-    both (used > 0 before, and not lower after). A lane's position is its
-    request's prompt (prefilled so far, a prefix served from the cache
-    included) plus the tokens it generated, so the growth is prefill and decode
-    work together. A lane whose position dropped switched requests between the
-    polls and is left out; one that switched and still grew counts the new
-    request's position minus the old one. None when the engine publishes no
-    per-lane positions; 0.0 is a measurement (no lane held a request)."""
-    if old is None or new is None:
+def _running_for(prev, cur):
+    """Seconds (dashboard clock) for which requests_running has stayed above 0
+    over consecutive polls: 0.0 at the first such poll, None when unpublished."""
+    running = _finite(cur.get("requests_running"))
+    if running is None:
         return None
+    if running <= 0:
+        return 0.0
+    if prev is None or (_finite(prev.get("requests_running")) or 0) <= 0:
+        return 0.0
+    return (_finite(prev.get("running_for")) or 0.0) + max(0.0, cur["t"] - prev["t"])
+
+
+def _kv_growth(old, new):
+    """(growth, counted, changed) between two polls.
+
+    growth: KV positions added by the lanes that held a request at both polls
+    and did not drop (`counted` of them). A lane's position is its request's
+    prompt (prefilled so far, a prefix served from the cache included) plus
+    the tokens it generated, so the growth is prefill and decode work together.
+    changed: lanes that held a request at only one of the polls (one started,
+    or one ended) or whose position dropped (it switched requests); their work
+    in the interval is not counted. A lane that switched requests and still
+    grew is counted, and then its growth can include the new request's cached
+    prefix. growth is None when the engine publishes no per-lane positions;
+    0.0 with nothing changed is a measurement."""
+    if old is None or new is None:
+        return None, 0, 0
     a, b = old.get("lanes") or {}, new.get("lanes") or {}
     if not a or not b:
-        return None
-    total = 0.0
+        return None, 0, 0
+    total, counted, changed = 0.0, 0, 0
     for lane, lb in b.items():
         ua, ub = (a.get(lane) or {}).get("used"), lb.get("used")
         if ua is None or ub is None:
             continue
         if ua > 0 and ub >= ua:
             total += ub - ua
-    return total
+            counted += 1
+        elif ua > 0 or ub > 0:
+            changed += 1
+    return total, counted, changed
+
+
+def _kv_rate(old, new):
+    """Live KV growth per second for one poll interval, or None: unpublished,
+    or no lane counted while some lane changed (the work is unknown, not 0)."""
+    growth, counted, changed = _kv_growth(old, new)
+    if growth is None or (counted == 0 and changed > 0):
+        return None
+    return _div(growth, _dt(new, old))
 
 
 def _kv_window(history):
@@ -347,7 +377,7 @@ def _kv_window(history):
     items = list(history)
     total = 0.0
     for old, new in zip(items, items[1:]):
-        g = _kv_growth(old, new)
+        g = _kv_growth(old, new)[0]
         if g is None:
             return None, None
         total += g
@@ -535,11 +565,19 @@ def _draw_status(stdscr, y, x, width, cur, ctx_len):
     health = cur.get("health")
     busy, age = _finite(cur.get("scheduler_busy")), _finite(cur.get("scheduler_last_step_age_seconds"))
     running = _finite(cur.get("requests_running"))
+    running_for = _finite(cur.get("running_for"))
     if alive == 0 or health == "dead":
         state, color = "DEAD (engine stopped serving; /health answers 503)", COLOR_RED
-    elif age is not None and age > STALL_AGE_S and (busy == 1 or (running or 0) > 0):
-        state, color = (f"POSSIBLE STALL (no scheduler step completed for {age:.0f}s"
-                        f" with work in flight)"), COLOR_RED
+    elif age is not None and age > STALL_AGE_S and busy == 1:
+        # docs/OPERATIONS.md: the alert rule, verbatim (busy == 1 AND age > 120)
+        state, color = f"POSSIBLE STALL (decoding; nothing completed for {age:.0f}s)", COLOR_RED
+    elif (age is not None and age > STALL_AGE_S and busy != 1 and (running or 0) > 0
+          and running_for is not None and running_for >= STALL_AGE_S):
+        # the HELP text's second case (a stall in the first request's prefill).
+        # A request arriving after a long idle reads running > 0 while the age
+        # still counts the idle time, which OPERATIONS.md calls expected, so
+        # this needs the requests to have stayed in flight for the threshold too
+        state, color = f"CHECK (in flight {running_for:.0f}s; nothing completed for {age:.0f}s)", COLOR_WARN
     elif alive is None and health is None:
         state, color = "n/a (no liveness gauge, /health unreadable)", COLOR_DIM
     elif cur.get("busy") is None:
@@ -566,33 +604,92 @@ def _draw_status(stdscr, y, x, width, cur, ctx_len):
     req = _finite(cur.get("max_batch_requested"))
     if req is not None and _finite(cur.get("max_batch")) is not None and req != cur["max_batch"]:
         parts.append(f"--max-batch {int(req)} capped")
-    try:
-        stdscr.addstr(y, x, ("  " + "   ".join(parts))[:width], curses.color_pair(COLOR_DIM))
-    except curses.error:
-        pass
-    return y + 1
+    return _draw_plain(stdscr, y, x, width, parts, COLOR_DIM)
+
+
+def _draw_plain(stdscr, y, x, width, parts, color, indent="  ", sep="   "):
+    """Unboxed info fields, wrapped onto further rows instead of cut at the
+    frame edge. Returns the next y."""
+    room = max(10, width - len(indent) - 1)
+    lines, line = [], ""
+    for part in parts:
+        candidate = part if not line else line + sep + part
+        if line and len(candidate) > room:
+            lines.append(line)
+            line = part
+        else:
+            line = candidate
+    if line:
+        lines.append(line)
+    for text in lines:
+        try:
+            stdscr.addstr(y, x, (indent + text)[:width], curses.color_pair(color))
+        except curses.error:
+            pass
+        y += 1
+    return y
+
+
+def _hist_point(s):
+    """(decode sum, decode count, prompt sum, prompt count) of the per-request
+    histograms in one sample; None for a family the sample lacks."""
+    out = []
+    for short in ("decode_tps", "prefill_tps"):
+        h = ((s or {}).get("hist") or {}).get(short)
+        out += [h[2], h[1]] if h else [None, None]
+    return tuple(out)
+
+
+def _per_request(now, base, i):
+    """Mean per-request rate of the requests finished between two histogram
+    points (i = 0 decode, 2 prompt/TTFT), or None: no point, a missing or
+    reset family, or no request finished (a gap, never a 0)."""
+    if now is None or base is None or len(now) < i + 2 or len(base) < i + 2:
+        return None
+    s1, n1, s0, n0 = (_finite(v) for v in (now[i], now[i + 1], base[i], base[i + 1]))
+    if None in (s1, n1, s0, n0) or s1 < s0:
+        return None
+    return _div(s1 - s0, n1 - n0)
+
+
+def _spark(points):
+    """common.sparkline, except that a window whose measured values are all 0
+    draws them as ▁: sparkline() draws such a window entirely as gaps (·)."""
+    if any(v is not None for v in points) and all(v is None or v <= 0 for v in points):
+        return "".join("·" if v is None else "▁" for v in points)
+    return sparkline(points)
 
 
 def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, interval, rate_hist):
-    kv_live = _div(_kv_growth(prev, cur), _dt(cur, prev))
+    _, _, kv_changed = _kv_growth(prev, cur)
+    kv_live = _kv_rate(prev, cur)
     kv_sum, kv_secs = _kv_window(history)
     kv_avg = _div(kv_sum, kv_secs)
     win_dt = _dt(last, first)
-    # The engine publishes no live prefill or generation token counter (both
-    # token totals move at request end), so the PP/TG charts plot its own
-    # per-request rates: the mean over the requests that finished during this
-    # poll interval, a gap when none did.
-    tg_req = _div(_hist_delta(cur, prev, "decode_tps", 2), _hist_delta(cur, prev, "decode_tps", 1))
-    pp_req = _div(_hist_delta(cur, prev, "prefill_tps", 2), _hist_delta(cur, prev, "prefill_tps", 1))
+    # The engine publishes no complete live prefill or generation token count
+    # (both token totals move at request end), so the TG and prompt charts plot
+    # its own per-request rates: the mean over the requests that finished
+    # since the previous chart point, a gap when none did. The base is the
+    # last chart point, not the previous poll: a key press re-polls early, the
+    # chart drops that sample, and a request finishing in it must still land
+    # in the next point.
+    point = _hist_point(cur)
+    if rate_hist and len(rate_hist[-1]) >= 8:
+        base = rate_hist[-1][4:8]
+    else:
+        base = _hist_point(prev) if prev is not None else None
+    tg_req, pp_req = _per_request(point, base, 0), _per_request(point, base, 2)
     if rate_hist is not None:
-        append_rate_sample(rate_hist, cur["t"], kv_live, tg_req, pp_req, min_gap=interval * 0.9)
+        append_rate_sample(rate_hist, cur["t"], kv_live, tg_req, pp_req, *point, min_gap=interval * 0.9)
 
     draw_box_start(stdscr, y, x, width, "Throughput")
     y += 1
     live_color = COLOR_GOOD if (kv_live or 0) > 0 else COLOR_DIM
     y = _draw_parts(stdscr, y, x, width, "KV growth (live):", [
         f"{format_speed(kv_live)} pos/s   avg {format_speed(kv_avg)}",
-        "prefill + decode of running requests, every step"], sep="   ", value_color=live_color)
+        "prefill + decode of the lanes busy at both polls",
+        f"{kv_changed} lane(s) started, ended or switched a request: not counted" if kv_changed else ""],
+        sep="   ", value_color=live_color)
     d_gen = _delta(last, first, "generation_tokens_total")
     d_prompt = _delta(last, first, "prompt_tokens_total")
     d_cached = _delta(last, first, "prompt_tokens_cached_total")
@@ -605,9 +702,9 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
     d_pre_n = _hist_delta(last, first, "prefill_tps", 1)
     d_pre_s = _hist_delta(last, first, "prefill_tps", 2)
     y = _draw_parts(stdscr, y, x, width, "Per request (window):", [
-        f"decode avg {_tps(_div(d_dec_s, d_dec_n))}",
-        f"prompt/TTFT avg {_tps(_div(d_pre_s, d_pre_n))} (queue included)",
-        f"n={_n(d_dec_n)}"], sep="   ")
+        f"decode avg {_tps(_div(d_dec_s, d_dec_n))} (n={_n(d_dec_n)})",
+        f"prompt/TTFT avg {_tps(_div(d_pre_s, d_pre_n))} (n={_n(d_pre_n)}, cached prompt and queue included)"],
+        sep="   ")
     tel = cur.get("tel") or {}
     steps_live = _div(_delta(cur, prev, "scheduler_steps_total"), _dt(cur, prev))
     y = _draw_parts(stdscr, y, x, width, "Scheduler:", [
@@ -621,15 +718,20 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
         f"waiting {_i(cur.get('requests_waiting'))}",
         f"lanes holding KV {_i(holding)}/{_i(len(lanes) if lanes else None)}"])
     if rate_hist is not None and len(rate_hist) >= 2:
-        charts = []
-        for i, name in ((1, "KV growth"), (2, "TG/req"), (3, "PP/req")):
-            pts = [r[i] if len(r) > i else None for r in rate_hist]
-            vmax = max((v for v in pts if v is not None), default=None)
-            charts.append((f"{name} 120s [{format_speed(vmax)}]:", pts))
+        series = [(name, [r[i] if len(r) > i else None for r in rate_hist])
+                  for i, name in ((1, "KV growth"), (2, "TG/req"), (3, "Prompt/TTFT"))]
+
+        def label_of(name, pts):
+            return f"{name} 120s [{format_speed(max((v for v in pts if v is not None), default=None))}]:"
+
+        # the bars show the newest points that fit, and the [peak] is taken over
+        # exactly those points; 3 spare columns absorb a peak over fewer points
+        # formatting wider (999.0 vs 1.0K)
+        room = max(1, width - max(len(label_of(n, p)) for n, p in series) - 5 - 3)
+        charts = [(label_of(name, pts[-room:]), pts[-room:]) for name, pts in series]
         pad = max(len(label) for label, _ in charts)
-        for label, pts in charts:
-            label = label.ljust(pad)
-            draw_row(stdscr, y, x, label, f"[{sparkline_fit(pts, width - len(label) - 5)}]", width)
+        for label, shown in charts:
+            draw_row(stdscr, y, x, label.ljust(pad), f"[{_spark(shown)}]", width)
             y += 1
     draw_box_end(stdscr, y, x, width)
     return y + 1
@@ -674,7 +776,8 @@ def _draw_kv(stdscr, y, x, width, cur):
     alloc = [f"{k} {format_bytes(kinds[k])}" for k in KV_KINDS if k in kinds]
     alloc += [f"{k} {format_bytes(v)}" for k, v in sorted(kinds.items()) if k not in KV_KINDS]
     y = _draw_parts(stdscr, y, x, width, "Allocated at boot:", (alloc or ["n/a (not reported)"]) + [
-        f"= {_n(total, format_bytes)} ({_n(_div(total, cap), format_bytes)}/position)",
+        f"= {_n(total, format_bytes)} ({_n(_div(total, cap), format_bytes)}/position"
+        + (", this head's share" if (_finite((cur.get('tel') or {}).get('tp_width')) or 1) > 1 else "") + ")",
         f"backing {mode_txt}"] + ([f"pool mapped {_n(cur.get('kv_vmm_mapped_bytes'), format_bytes)}"
                                    f" / {_n(cur.get('kv_vmm_pool_bytes'), format_bytes)}"] if mode else []))
     draw_box_end(stdscr, y, x, width)
@@ -682,21 +785,23 @@ def _draw_kv(stdscr, y, x, width, cur):
 
 
 def _draw_spec(stdscr, y, x, width, cur, first, last):
-    draw_box_start(stdscr, y, x, width, "Speculation (EXL3: counted when a request ends)")
+    draw_box_start(stdscr, y, x, width, "Speculation (the EXL3 server adds a request's counts when it ends)")
     y += 1
     d_draft = _delta(last, first, "spec_draft_tokens_total")
     d_acc = _delta(last, first, "spec_accepted_tokens_total")
     d_rounds = _delta(last, first, "spec_rounds_total")
     d_emit = _delta(last, first, "spec_emitted_tokens_total")
     acc_win = _div(d_acc, d_draft)
-    acc_color = COLOR_GREEN if (acc_win or 0) >= 0.6 else COLOR_WARN if acc_win else COLOR_VALUE
+    acc_color = COLOR_VALUE if acc_win is None else COLOR_GREEN if acc_win >= 0.6 else COLOR_WARN
     y = _draw_parts(stdscr, y, x, width, "Draft acceptance:", [
         f"window {_pct(d_acc, d_draft, 1, '—')}",
         f"lifetime {_pct(cur.get('spec_accepted_tokens_total'), cur.get('spec_draft_tokens_total'))}"
         f" ({_n(cur.get('spec_accepted_tokens_total'))}/{_n(cur.get('spec_draft_tokens_total'))})"],
         value_color=acc_color)
-    # emitted = accepted + 1 per round (HELP), so emitted / rounds is the
-    # tokens one verify forward delivers
+    # emitted = accepted + 1 per round (HELP). On EXL3 a round is a lane-round:
+    # round_account (exl3_serve/mtp_round.rs) adds 1 per lane, so a packed
+    # verify serving two requests counts twice. emitted / rounds is therefore
+    # tokens per request-round, as the engine's own [mtp-stats] tok/round.
     y = _draw_parts(stdscr, y, x, width, "Yield:", [
         f"window {_fixed(_div(d_emit, d_rounds), 2)} tok/round",
         f"lifetime {_fixed(_div(cur.get('spec_emitted_tokens_total'), cur.get('spec_rounds_total')), 2)}"
@@ -720,10 +825,18 @@ def _draw_spec(stdscr, y, x, width, cur, first, last):
         yld = _finite(sec.get("yield_tok_per_step"))
         if yld is not None:
             win.append(f"{key} yield {yld:.2f} tok/step")
+    # Only the batch (NVFP4) paths call tel::publish_*; the EXL3 server never
+    # does, so its /health mode stays "none" while speculation runs.
+    if mode is None:
+        mode_txt = "/health live window n/a"
+    elif mode == "none":
+        mode_txt = "/health live window: none published"
+    else:
+        mode_txt = f"/health live window {mode}" + (": " + ", ".join(win) if win else "")
     y = _draw_parts(stdscr, y, x, width, "MTP off / re-probe:", [
         f"off events {_n(cur.get('spec_mtp_off_events_total'))}",
         f"re-probes {_n(cur.get('spec_mtp_reprobes_total'))} (back on {_n(cur.get('spec_mtp_reprobe_ok_total'))})",
-        f"/health window mode {mode or 'n/a'}" + (": " + ", ".join(win) if win else "")])
+        mode_txt])
     draw_box_end(stdscr, y, x, width)
     return y + 1
 
@@ -796,15 +909,23 @@ def _draw_host(stdscr, y, x, width, cur):
         f"box available {_n(cur.get('mem_available_bytes'), format_bytes)}"
         f" (min since boot {_n(cur.get('mem_min_available_bytes'), format_bytes)})"])
     th = cur.get("thermal") or {}
-    now, soft = _finite(th.get("now")), _finite(th.get("soft"))
+    now, peak, soft = _finite(th.get("now")), _finite(th.get("peak")), _finite(th.get("soft"))
     guard = _finite(cur.get("thermal_guard"))
-    hot = now is not None and soft is not None and now >= soft
-    y = _draw_parts(stdscr, y, x, width, "Thermal:", [
-        f"now {_fixed(now, 1, 'n/a')}°C",
-        f"peak {_fixed(th.get('peak'), 1, 'n/a')}°C",
-        f"limits soft {_fixed(soft, 0, 'n/a')} / hard {_fixed(th.get('hard'), 0, 'n/a')}°C",
-        f"guard {'n/a' if guard is None else ('on' if guard else 'off')}"],
-        value_color=COLOR_RED if hot else COLOR_VALUE)
+    # thermal.rs: the readings start at 0 ("no reading yet"), the soft/hard
+    # limits keep built-in defaults until the guard starts, and counters()
+    # publishes all four either way. So they are readings only while the guard
+    # runs (thermal_guard 1; 0 = off, or not started) and above 0.
+    if not guard:
+        parts = [f"guard {'n/a' if guard is None else 'off or not started'} (no temperature readings)"]
+        hot = False
+    else:
+        now = now if now else None
+        peak = peak if peak else None
+        hot = now is not None and soft is not None and now >= soft
+        parts = [f"now {_fixed(now, 1, 'n/a')}°C", f"peak {_fixed(peak, 1, 'n/a')}°C",
+                 f"limits soft {_fixed(soft, 0, 'n/a')} / hard {_fixed(th.get('hard'), 0, 'n/a')}°C",
+                 "guard on"]
+    y = _draw_parts(stdscr, y, x, width, "Thermal:", parts, value_color=COLOR_RED if hot else COLOR_VALUE)
     bad = sum(v for v in (_finite(cur.get("graph_capture_invalidated_total")),
                           _finite(cur.get("graph_capture_failed_total")),
                           _finite(cur.get("log_lines_dropped_total"))) if v)
