@@ -269,12 +269,13 @@ def tick(stdscr, args, state):
     if not cur.get("_error"):
         # The gap between poll starts is the previous tick plus the entrypoint's
         # getch() wait of up to one interval. A tick normally makes two fetches
-        # (/metrics, /health; a third, /v1/models, while the model is unknown),
-        # each with common.http_get's 5 s timeout, which urllib applies per socket
-        # operation: a usual bound, not a hard one. So a slow link without an
-        # outage usually stays within interval + 10 s; a longer gap, also longer
-        # than 3 intervals, counts as an outage. A cap that is too tight only
-        # delays the CHECK (the count restarts at 0), never shows a wrong one.
+        # (/metrics, /health), each with common.http_get's 5 s timeout, which
+        # urllib applies per socket operation: a usual bound, not a hard one.
+        # So a slow link without an outage usually stays within interval + 10 s;
+        # a longer gap, also longer than 3 intervals, counts as an outage. While
+        # the model is unknown, a tick makes a third fetch (/v1/models), usually
+        # up to 15 s, which can exceed the cap. A cap that is too tight only delays the
+        # CHECK (the count restarts at 0), never shows a wrong one.
         cur["running_for"] = _running_for(prev, cur, max_gap=max(3.0 * args.interval, args.interval + 10.0))
         state["history"].append(cur)
     draw(stdscr, cur, prev, state["history"], state["start_time"], args.host, args.port,

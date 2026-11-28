@@ -526,9 +526,11 @@ So the dashboard shows both kinds, each named for what it measures:
   last good poll longer than both three poll intervals and one interval plus
   10 s counts as an outage and restarts that count. Without an outage, a poll
   usually takes at most 10 s: it makes two fetches, each with a 5 s timeout
-  that urllib applies per socket operation (a third fetch, `/v1/models`, runs
-  while the model is unknown). The wait for the next poll adds up to one
-  interval. A slower poll only delays the CHECK; it cannot show a wrong one. A high age while the server is idle-waiting is never flagged.
+  that urllib applies per socket operation. While the model is unknown, a
+  third fetch (`/v1/models`) runs, and such a poll usually takes up to 15 s,
+  which can exceed the cap. The wait for the next poll adds up to one interval. A
+  slower poll only delays the CHECK; it cannot show a wrong one. A high age
+  while the server is idle-waiting is never flagged.
 - **Restarts**: `velogb10_uptime_seconds` going backwards, another build
   commit, or a cumulative counter going backwards drops the rate window and
   re-reads the model card.
