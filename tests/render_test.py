@@ -3,7 +3,8 @@
 Usage: python3 tests/render_test.py [mlx-robust|omlx|mlx-serve|vllm|vllm-synthetic|tensorfold|
          tensorfold-synthetic|tensorfold-robust|splash|splash-synthetic|
          splash-fresh|splash-robust|hyperflare|hyperflare-synthetic|
-         hyperflare-robust|dgpp|dgpp-fixture|dgpp-robust] [host [port]]
+         hyperflare-robust|dgpp|dgpp-fixture|dgpp-robust|velogb10|
+         velogb10-fixture|velogb10-robust] [host [port]]
 """
 import os
 import sys
@@ -22,6 +23,7 @@ import engines.mlx_serve as mlx_serve  # noqa: E402
 import engines.hyperflare as hyperflare  # noqa: E402
 import engines.omlx as omlx  # noqa: E402
 import engines.splash as splash  # noqa: E402
+import engines.velogb10 as velogb10  # noqa: E402
 import engines.vllm as vllm  # noqa: E402
 
 class FakeScr:
@@ -73,6 +75,33 @@ def dgpp_server(prom="dgpp-prometheus.txt", js="dgpp-metrics.json", health="dgpp
             return name                         # inline body
         with open(os.path.join(FIXTURES, name)) as f:
             return f.read()
+    return get
+
+
+def velogb10_server(metrics="velogb10-metrics-busy.txt", health="velogb10-health-449s.json",
+                    models="velogb10-models.json", health_code=200):
+    """A fake common.http_get answering veloGB10 routes from tests/fixtures.
+    A name not ending in .txt/.json is an inline body; None fails the way
+    urllib does when nothing answers; health_code 503 raises HTTPError with
+    the body, as a dead engine answers /health."""
+    import io
+    import urllib.error
+    routes = {"/metrics": metrics, "/health": health, "/v1/models": models}
+
+    def get(url, timeout=5):
+        path = "/" + url.split("/", 3)[3]
+        name = routes.get(path)
+        if name is None:
+            raise OSError("connection refused: " + path)
+        if name.endswith((".txt", ".json")):
+            with open(os.path.join(FIXTURES, name)) as f:
+                body = f.read()
+        else:
+            body = name
+        if path == "/health" and health_code != 200:
+            raise urllib.error.HTTPError(url, health_code, "Service Unavailable", {},
+                                         io.BytesIO(body.encode()))
+        return body
     return get
 
 
@@ -1686,6 +1715,276 @@ if __name__ == "__main__":
         assert _engines.detect_backend("localhost", 8045) == "hyperflare"
         _common.http_get = dgpp_server(prom=None, health='{"status":"ok"}', js='{"status":"ok"}')
         assert _engines.detect_backend("localhost", 8045) is None    # JSON without DGPP sections
+        print("detection: OK")
+    elif which == "velogb10":
+        # live: two samples 2s apart against the engine, then render with deltas
+        host = sys.argv[2] if len(sys.argv) > 2 else "localhost"
+        port = int(sys.argv[3]) if len(sys.argv) > 3 else 9000
+        cur = velogb10.sample(host, port)
+        time.sleep(2)
+        cur2 = velogb10.sample(host, port)
+        model, ctx = velogb10._model_card(host, port)
+        render("velogb10 live :%d" % port, lambda scr: velogb10.draw(
+            scr, cur2, cur, [cur, cur2], time.time() - 60, host, port, 2, model,
+            rate_hist=None, ctx_len=ctx))
+    elif which == "velogb10-fixture":
+        # offline: captured responses of a live veloGB10 0.8.1 (TP=2, 3 lanes,
+        # qwen3.8-flash-next, EXL3) through the real text and JSON parsers;
+        # only common.http_get is replaced. busy / busy-2s / busy-38s are
+        # /metrics 2.0 s and 38.1 s apart under an agent load (3 lanes busy);
+        # idle is the server after its first 2 requests; the /health body was
+        # taken later (uptime 449 s), when the load had ended.
+        import copy
+        from collections import deque
+        import engines.common as _common
+        _common.http_get = velogb10_server("velogb10-metrics-busy.txt")
+        a = velogb10.sample("localhost", 9000)
+        assert a["_error"] is None, a["_error"]
+        assert a["build"]["version"] == "0.8.1" and a["build"]["commit"].startswith("05530eb"), a["build"]
+        assert a["uptime_seconds"] == 180.3 and a["max_batch"] == 3.0, a["uptime_seconds"]
+        assert a["requests_running"] == 3.0 and a["requests_waiting"] == 0.0 and a["busy"] is True, a
+        assert a["generation_tokens_total"] == 15124.0 and a["prompt_tokens_total"] == 116573.0, a
+        assert a["kv_positions_capacity"] == 393216.0 and a["kv_positions_used"] == 4090.0, a
+        assert {k: v["used"] for k, v in a["lanes"].items()} == {0: 743.0, 1: 2404.0, 2: 943.0}, a["lanes"]
+        assert all(v["capacity"] == 131072.0 for v in a["lanes"].values()), a["lanes"]
+        assert a["kv_bytes"] == {"trunk_kv": 2566933632.0, "indexer_keys": 1509958656.0,
+                                 "draft_head": 553652160.0}, a["kv_bytes"]
+        assert a["lane_rounds"] == {"packed": 1370.0, "serial": 1429.0, "shared_plain": 121.0}, a
+        assert a["lane_pack_active"] == (1.0, ""), a["lane_pack_active"]
+        assert sum(a["finish"].values()) == 71.0 and set(a["finish"]) == set(velogb10.FINISH_ORDER), a
+        ttft_b, ttft_n, ttft_s = a["hist"]["ttft"]
+        assert ttft_n == 71.0 and ttft_b[float("inf")] == 71.0 and len(ttft_b) == 13, a["hist"]["ttft"]
+        assert a["hist"]["decode_tps"][1:] == (71.0, 2742.699207), a["hist"]["decode_tps"]
+        assert a["health"] == "ok" and a["tel"]["tp_width"] == 2 and a["tel"]["step_samples"] == 256, a["tel"]
+        # the unprefixed exl3_df2_* families are not velogb10_ scalars (the
+        # velogb10_exl3_* ones are, as exl3_* once the prefix is stripped)
+        assert not any(k.startswith("exl3_df2_") for k in a), [k for k in a if k.startswith("exl3_df2_")]
+        assert a["exl3_sel_tc_state"] is not None, a.get("exl3_sel_tc_state")
+        assert velogb10._model_card("localhost", 9000) == ("qwen3.8-flash-next", 131072.0)
+        print("parse: OK")
+
+        # live pair, 2.0 s apart: KV growth = (802-743)+(2491-2404)+(1074-943) = 277
+        _common.http_get = velogb10_server("velogb10-metrics-busy-2s.txt")
+        b = velogb10.sample("localhost", 9000)
+        b["t"] = a["t"] + 2.0
+        assert velogb10._kv_growth(a, b) == 277.0, velogb10._kv_growth(a, b)
+        scr = render("velogb10 fixture (busy, a 2 s window)", lambda s: velogb10.draw(
+            s, b, a, [a, b], time.time() - 60, "localhost", 9000, 2, "qwen3.8-flash-next",
+            rate_hist=deque(), ctx_len=131072.0))
+        clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
+        assert not clipped, clipped
+        kv = row(scr, "KV growth (live):")
+        assert "138.5 pos/s   avg 138.5" in kv, kv                       # 277 / 2 s
+        fin = row(scr, "Finished (window):")
+        assert "gen 108.5 tok/s" in fin and "prompt 405.5 tok/s (0% cached)" in fin, fin  # 217, 811 / 2 s
+        per = row(scr, "Per request (window):")
+        assert "decode avg 38.2 tok/s" in per and "n=1" in per, per     # 38.234207 / 1
+        assert "7.5 rounds/s" in row(scr, "Scheduler:"), row(scr, "Scheduler:")   # 15 / 2 s
+        assert "running 3/3 · waiting 0 · lanes holding KV 3/3" in row(scr, "Requests:"), row(scr, "Requests:")
+        assert "window 63.4%" in row(scr, "Draft acceptance:"), row(scr, "Draft acceptance:")  # 163 / 257
+        assert "window 4.62 tok/round" in row(scr, "Yield:"), row(scr, "Yield:")   # 208 / 45
+        status = next(l for l in scr.buf if "Status:" in l)
+        assert "OK (BUSY)" in status, status
+        info = next(l for l in scr.buf if "engine up" in l)
+        assert "00:03:02" in info and "v0.8.1 (05530eb)" in info and "TP 2" in info, info
+        assert "window 131.1K tok" in info and "capped" not in info, info
+        print("live pair: OK")
+
+        # a 38.1 s window: 9 requests finished; every figure is hand-checked
+        _common.http_get = velogb10_server("velogb10-metrics-busy-38s.txt")
+        c = velogb10.sample("localhost", 9000)
+        c["t"] = a["t"] + 38.1
+        scr = render("velogb10 fixture (busy, a 38.1 s window)", lambda s: velogb10.draw(
+            s, c, a, [a, c], time.time() - 60, "localhost", 9000, 2, "qwen3.8-flash-next",
+            rate_hist=None, ctx_len=131072.0))
+        fin = row(scr, "Finished (window):")
+        assert "gen 63.0 tok/s" in fin and "prompt 297.6 tok/s (59% cached)" in fin, fin  # 2402, 11338 / 38.1
+        per = row(scr, "Per request (window):")
+        assert "decode avg 40.2 tok/s" in per and "prompt/TTFT avg 4.0K tok/s" in per and "n=9" in per, per
+        acc = row(scr, "Draft acceptance:")
+        assert "window 60.7%" in acc and "lifetime 64.3% (12.5K/19.4K)" in acc, acc   # 1750/2884, 12499/19445
+        assert "window 3.93 tok/round · lifetime 3.74" in row(scr, "Yield:"), row(scr, "Yield:")
+        cached = row(scr, "Prompt cached:")
+        assert "window 58.9% · lifetime 69.6%" in cached, cached         # 6676/11338, 89082/127911
+        assert "80 total · stop 25 · tool_calls 55 · others 0" in row(scr, "Finished:"), row(scr, "Finished:")
+        assert "(n=80)" in row(scr, "TTFT (queue+prefill):"), row(scr, "TTFT")
+        assert "packed 1.7K · serial 1.8K · shared_plain 145 · packing active" in row(scr, "Rounds by arm:")
+        assert "refused 19" in " ".join(scr.buf), scr.buf                 # prefix pool refusals
+        print("38 s window: OK")
+
+        # the idle capture (2 requests served) parses; histograms keep +Inf == count
+        _common.http_get = velogb10_server("velogb10-metrics-idle.txt", "velogb10-health-idle.json")
+        idle = velogb10.sample("localhost", 9000)
+        assert idle["busy"] is False and sum(idle["finish"].values()) == 2.0, idle["finish"]
+        assert idle["tel"]["step_ms_p50"] == 64.0 and idle["spec_rounds_total"] == 38.0, idle["tel"]
+        assert {k: v["cached"] for k, v in idle["lanes"].items()} == {0: 60.0, 1: 115.0, 2: 0.0}
+        scr = FakeScr()
+        velogb10.draw(scr, idle, None, [idle], time.time() - 60, "localhost", 9000, 2, "m")
+        assert "OK (IDLE)" in next(l for l in scr.buf if "Status:" in l)
+        assert "L0 0/131.1K pk 130 kept 60" in row(scr, "Per lane:"), row(scr, "Per lane:")
+        assert "kept by idle lanes for the prefix cache 175" in " ".join(scr.buf), scr.buf
+        kv = row(scr, "KV growth (live):")
+        assert "— pos/s   avg —" in kv, kv                # one sample: no interval yet
+        print("idle capture: OK")
+
+        # worst-case widths: a long-running server's counters, 16 lanes, every
+        # finish reason non-zero. Rows must wrap, never clip.
+        wide = copy.deepcopy(c)
+        for key, value in list(wide.items()):
+            if isinstance(value, float) and key.endswith(("_total", "_bytes")):
+                wide[key] = value * 1234.567 + 123456.0
+        wide["lanes"] = {i: {"capacity": 1048576.0, "used": 987654.0 - i, "peak": 1048576.0, "cached": 876543.0}
+                         for i in range(16)}
+        wide["finish"] = {k: 123456.0 + i for i, k in enumerate(velogb10.FINISH_ORDER)}
+        wide["turn_misses"] = {k: 98765.0 for k in velogb10.TURN_MISS_ORDER}
+        wide["lane_pack_active"] = (0.0, "a posture it cannot serve: --kv-cache fp16")
+        wide["lane_pack_disabled"] = 1.0
+        wide["kv_vmm_mode"] = 2.0
+        scr = FakeScr()
+        velogb10.draw(scr, wide, c, [c, wide], time.time() - 60, "localhost", 9000, 2, "m" * 40,
+                      rate_hist=deque([(wide["t"] - 2, 1.0), (wide["t"], 3.0)]), ctx_len=1048576.0)
+        clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
+        assert not clipped, clipped
+        assert any("L15 " in l for l in scr.buf), scr.buf                 # every lane shown
+        assert any("cancelled 123.5K" in l for l in scr.buf), scr.buf      # every finish reason
+        assert any("--kv-pool lazy" in l for l in scr.buf), scr.buf
+        assert any("packed arm disabled" in l for l in scr.buf), scr.buf
+        print("wide frame: OK")
+    elif which == "velogb10-robust":
+        from collections import deque
+        from types import SimpleNamespace
+        import engines.common as _common
+        import engines as _engines
+
+        def frame(cur, prev=None, history=None):
+            scr = FakeScr()
+            velogb10.draw(scr, cur, prev, history if history is not None else [cur], time.time() - 60,
+                          "localhost", 9000, 2, "m", rate_hist=deque())
+            clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
+            assert not clipped, clipped
+            return scr
+
+        def status(scr):
+            return next(l for l in scr.buf if "Status:" in l)
+
+        # (1) nothing answers /metrics: DOWN with the reason, no panels
+        _common.http_get = velogb10_server(metrics=None)
+        down = velogb10.sample("localhost", 9000)
+        assert down["_error"] and "connection refused" in down["_error"], down
+        scr = frame(down)
+        assert "Status: DOWN" in status(scr) and not any("Throughput" in l for l in scr.buf), scr.buf
+        # (2) another engine on the port: no velogb10_ series is an error, not an empty dashboard
+        _common.http_get = velogb10_server(metrics="vllm:num_requests_running 1\n")
+        other = velogb10.sample("localhost", 9000)
+        assert other["_error"] == "no velogb10_* series on /metrics", other
+        print("down / not veloGB10: OK")
+
+        # (3) dead engine: /health answers 503 {"status": "dead"}, engine_alive 0
+        _common.http_get = velogb10_server(health='{"status":"dead","telemetry":{"tp_width":2}}',
+                                           health_code=503)
+        dead = velogb10.sample("localhost", 9000)
+        assert dead["health"] == "dead" and dead["tel"] == {"tp_width": 2}, (dead["health"], dead["tel"])
+        assert "DEAD" in status(frame(dead)), status(frame(dead))
+        _common.http_get = velogb10_server(health="velogb10-health-449s.json")
+        alive0 = velogb10.sample("localhost", 9000)
+        alive0["engine_alive"] = 0.0
+        assert "DEAD" in status(frame(alive0)), status(frame(alive0))
+        # (4) /health unreachable: status from the gauges, telemetry fields are gaps
+        _common.http_get = velogb10_server(health=None)
+        nohealth = velogb10.sample("localhost", 9000)
+        assert nohealth["health"] is None and nohealth["tel"] == {}, nohealth["tel"]
+        scr = frame(nohealth)
+        assert "OK (BUSY)" in status(scr), status(scr)
+        assert "TP n/a" in " ".join(scr.buf), scr.buf
+        assert "p50 — ms · p90 — ms" in " ".join(scr.buf), scr.buf
+        assert "mode n/a" in row(scr, "MTP off / re-probe:"), row(scr, "MTP off")
+        print("dead / health gone: OK")
+
+        # (5) stall rule (docs/OPERATIONS.md): busy == 1 AND age > 120 s, or
+        # requests running with age > 120 s; an idle server's high age is normal
+        base = velogb10.sample("localhost", 9000)
+        s = dict(base, scheduler_busy=1.0, scheduler_last_step_age_seconds=150.0)
+        assert "POSSIBLE STALL" in status(frame(s)) and "150s" in status(frame(s)), status(frame(s))
+        s = dict(base, scheduler_busy=0.0, scheduler_last_step_age_seconds=150.0, requests_running=1.0)
+        assert "POSSIBLE STALL" in status(frame(s)), status(frame(s))
+        s = dict(base, scheduler_busy=0.0, scheduler_last_step_age_seconds=5000.0, requests_running=0.0,
+                 requests_waiting=0.0, busy=False)
+        assert "OK (IDLE)" in status(frame(s)), status(frame(s))
+        s = dict(base, scheduler_busy=1.0, scheduler_last_step_age_seconds=119.0)
+        assert "OK (BUSY)" in status(frame(s)), status(frame(s))
+        print("stall rule: OK")
+
+        # (6) KV growth rules: a lane that dropped (switched request) is left
+        # out, a lane that was free is left out, no per-lane series is a gap,
+        # and no lane holding a request is a measured 0
+        def lanes(*used):
+            return {"t": 0.0, "lanes": {i: {"used": float(u)} for i, u in enumerate(used)}}
+        assert velogb10._kv_growth(lanes(100, 500, 0), lanes(160, 20, 300)) == 60.0
+        assert velogb10._kv_growth(lanes(0, 0), lanes(0, 0)) == 0.0
+        assert velogb10._kv_growth({"lanes": {}}, lanes(1)) is None
+        assert velogb10._kv_growth(lanes(5), {"lanes": {0: {}}}) == 0.0     # used unpublished
+        h = [dict(lanes(10, 10), t=0.0), dict(lanes(30, 10), t=2.0), dict(lanes(70, 15), t=4.0)]
+        assert velogb10._kv_window(h) == (65.0, 4.0), velogb10._kv_window(h)
+        h[1] = {"t": 2.0, "lanes": {}}
+        assert velogb10._kv_window(h) == (None, None)
+        nolanes = dict(base, lanes={}, kv_positions_capacity=None, kv_positions_used=None)
+        scr = frame(nolanes, base, [base, nolanes])
+        assert "n/a (this server publishes no KV position gauges)" in row(scr, "KV in use:"), row(scr, "KV in use:")
+        assert "— pos/s" in row(scr, "KV growth (live):"), row(scr, "KV growth (live):")
+        assert "lanes holding KV n/a/n/a" in row(scr, "Requests:"), row(scr, "Requests:")
+        print("KV growth: OK")
+
+        # (7) restarts: uptime backwards, another build, a counter backwards;
+        # tick drops the window and re-reads the model card
+        older = dict(base, uptime_seconds=500.0)
+        assert velogb10._restarted(older, base)
+        assert velogb10._restarted(dict(base, build={"commit": "aaaa"}), dict(base, build={"commit": "bbbb"}))
+        assert velogb10._restarted(dict(base, uptime_seconds=None, generation_tokens_total=9e9), base)
+        assert not velogb10._restarted(base, dict(base, uptime_seconds=base["uptime_seconds"] + 2))
+        _common.http_get = velogb10_server()
+        args = SimpleNamespace(host="localhost", port=9000, interval=2)
+        state = {"start_time": time.time(), "prev": older, "history": deque([older, older], maxlen=15),
+                 "rate_hist": deque([(1.0, 2.0)]), "model_name": "old-model"}
+        velogb10.tick(FakeScr(), args, state)
+        assert len(state["history"]) == 1 and len(state["rate_hist"]) <= 1, state["history"]
+        assert state["model_name"] == "qwen3.8-flash-next" and state["context_length"] == 131072.0, state
+        # a DOWN poll keeps the last good sample as prev and adds nothing to history
+        _common.http_get = velogb10_server(metrics=None)
+        velogb10.tick(FakeScr(), args, state)
+        assert state["prev"] is not None and not state["prev"].get("_error") and len(state["history"]) == 1
+        print("restart + tick: OK")
+
+        # (8) bad and missing values: NaN, absent families, an all-gap scrape
+        _common.http_get = velogb10_server(metrics=(
+            'velogb10_build_info{version="0.8.1",commit="unknown",dirty="unknown",kernel_build="x"} 1\n'
+            "velogb10_uptime_seconds NaN\nvelogb10_requests_waiting 0\n"
+            'velogb10_time_to_first_token_seconds_bucket{le="1"} 1\n'
+            'velogb10_time_to_first_token_seconds_bucket{le="1"} 2\n'
+            "velogb10_time_to_first_token_seconds_count 2\nvelogb10_time_to_first_token_seconds_sum 1\n"),
+            health='{"status":"ok","telemetry":{"step_ms_p50":"NaN","mode":5}}')
+        sparse = velogb10.sample("localhost", 9000)
+        assert sparse["_error"] is None and "uptime_seconds" not in sparse, sparse
+        assert sparse["busy"] is None and sparse["hist"]["ttft"] == ({}, 2.0, 1.0), sparse["hist"]["ttft"]
+        assert sparse["hist"]["e2e"] is None, sparse["hist"]
+        scr = frame(sparse, sparse, [sparse, dict(sparse, t=sparse["t"] + 2)])
+        text = " ".join(scr.buf)
+        assert "OK (traffic gauges incomplete)" in status(scr), status(scr)
+        assert "engine up n/a" in text and "build v0.8.1   TP" in text, text    # commit "unknown" hidden
+        assert "avg 500ms  p50 —  p90 —  p99 —  (n=2)" in row(scr, "TTFT (queue+prefill):"), row(scr, "TTFT")
+        assert "n/a (not reported)" in row(scr, "End to end:"), row(scr, "End to end:")
+        assert "mode n/a" in row(scr, "MTP off / re-probe:"), row(scr, "MTP off")   # mode not a string
+        assert "n/a (not reported)" in row(scr, "Finished:") and "lifetime n/a" in row(scr, "Draft acceptance:")
+        assert "now n/a°C" in row(scr, "Thermal:") and "guard n/a" in row(scr, "Thermal:"), row(scr, "Thermal:")
+        print("bad / missing values: OK")
+
+        # (9) auto-detection through common.http_get: veloGB10's /health has no
+        # engine name, so the velogb10_ prefix decides; earlier engines keep theirs
+        _common.http_get = velogb10_server()
+        assert _engines.detect_backend("localhost", 9000) == "velogb10"
+        _common.http_get = velogb10_server(metrics="flare_uptime_seconds 1\n", health='{"status":"ok"}')
+        assert _engines.detect_backend("localhost", 9000) == "hyperflare"
+        _common.http_get = dgpp_server()
+        assert _engines.detect_backend("localhost", 8045) == "dgpp"
         print("detection: OK")
     elif which == "vllm":
         # live: two samples 3s apart against the engine, then render with deltas
