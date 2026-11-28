@@ -1880,8 +1880,9 @@ if __name__ == "__main__":
         assert not cut, cut
         assert any("--max-batch 24 capped" in l for l in scr.buf), scr.buf
         assert any("(05530eb) dirty" in l for l in scr.buf), scr.buf
-        # over-long fields break between words, never inside one (lane 1
-        # dropped 2404 -> 2271 over the 38 s, so one lane is "not counted")
+        # the lane and prompt notes stay whole at 80 columns (lane 1 dropped
+        # 2404 -> 2271 over the 38 s, so one lane is skipped); word wrapping
+        # itself is covered by the _draw_parts test in velogb10-robust
         assert any("(cached prompt and queue included)" in l for l in scr.buf), scr.buf
         assert any("1 lane(s) skipped: request started, ended or switched" in l for l in scr.buf), scr.buf
         print("wide frame: OK")
@@ -1981,6 +1982,28 @@ if __name__ == "__main__":
         tstate["prev"]["t"] -= 100.0                  # an outage: 100 s since the last good poll
         velogb10.tick(FakeScr(), targs, tstate)
         assert tstate["prev"]["running_for"] == 0.0, tstate["prev"]["running_for"]
+        # the cap has a 10 s floor: at --interval 2 (3 intervals = 6 s) a 9 s
+        # gap, two slow fetches, still accumulates
+        tstate["prev"]["t"] -= 9.0
+        velogb10.tick(FakeScr(), targs, tstate)
+        assert 8.9 < tstate["prev"]["running_for"] < 10.0, tstate["prev"]["running_for"]
+        # the CHECK reaches the screen through tick(): running_for must be set
+        # before draw() (interval 60 s, so the outage cap is 180 s)
+        _common.http_get = velogb10_server(metrics=(
+            'velogb10_build_info{version="0.8.1",commit="c",dirty="0",kernel_build="k"} 1\n'
+            "velogb10_engine_alive 1\nvelogb10_uptime_seconds 900\nvelogb10_requests_running 1\n"
+            "velogb10_requests_waiting 0\nvelogb10_scheduler_busy 0\n"
+            "velogb10_scheduler_last_step_age_seconds 150\n"))
+        targs = SimpleNamespace(host="localhost", port=9000, interval=60)
+        tstate = {"start_time": time.time(), "prev": None, "history": deque(maxlen=15),
+                  "rate_hist": deque(), "model_name": "m"}
+        scr = FakeScr()
+        velogb10.tick(scr, targs, tstate)
+        assert "OK (BUSY)" in status(scr), status(scr)          # just arrived: expected state
+        tstate["prev"]["t"] -= 125.0
+        scr = FakeScr()
+        velogb10.tick(scr, targs, tstate)
+        assert "CHECK (in flight 125s; nothing completed for 150s)" in status(scr), status(scr)
         s = dict(base, scheduler_busy=0.0, scheduler_last_step_age_seconds=5000.0, requests_running=0.0,
                  requests_waiting=0.0, busy=False)
         assert "OK (IDLE)" in status(frame(s)), status(frame(s))
@@ -2014,6 +2037,10 @@ if __name__ == "__main__":
         assert velogb10._kv_window(h) == (65.0, 4.0), velogb10._kv_window(h)
         h[1] = {"t": 2.0, "lanes": {}}
         assert velogb10._kv_window(h) == (None, None)
+        # a pair without per-lane data is skipped like any unknown interval,
+        # not a reason to blank the whole average
+        h = [dict(lanes(10), t=0.0), {"t": 2.0, "lanes": {}}, dict(lanes(30), t=4.0), dict(lanes(50), t=6.0)]
+        assert velogb10._kv_window(h) == (20.0, 2.0), velogb10._kv_window(h)
         # an interval whose growth is unknown (lane 0 ended, lane 1 started) is
         # left out of both sums, not read as 0 growth over its seconds
         h = [dict(lanes(10, 0), t=0.0), dict(lanes(30, 0), t=2.0), dict(lanes(0, 50), t=4.0)]
@@ -2059,6 +2086,20 @@ if __name__ == "__main__":
         assert all(any(w in r.split(" ") for r in text_rows) for w in words), text_rows
         assert [r for r in text_rows if set(r) == {"x"}] == ["x" * 35, "x" * 15], text_rows  # room 35
         assert y_end == len(scr.buf), (y_end, scr.buf)
+        # more branches: a long word after a short one (flush first), a word
+        # exactly as wide as the row (kept whole), a word over twice the row,
+        # and double spaces as _hist_txt writes them
+        scr = FakeScr(60)
+        velogb10._draw_parts(scr, 0, 0, 60, "Label:", ["ab " + "x" * 50, "cd " + "y" * 35, "z" * 80])
+        text_rows = [l[24:] for l in scr.buf]
+        # (distinct fields share a row when they fit: x*15 · cd)
+        assert text_rows == ["ab", "x" * 35, "x" * 15 + " · cd", "y" * 35, "z" * 35, "z" * 35, "z" * 10], text_rows
+        spaced = "  ".join("p%02d=~1.0s" % i for i in range(8))
+        scr = FakeScr(60)
+        velogb10._draw_parts(scr, 0, 0, 60, "Label:", [spaced])
+        text_rows = [l[24:] for l in scr.buf]
+        assert len(text_rows) > 1 and all(len(l) < 60 for l in scr.buf), scr.buf
+        assert all(any("p%02d=~1.0s" % i in r.split(" ") for r in text_rows) for i in range(8)), text_rows
         # more points than fit: the bars show the newest points, and [peak] is
         # their maximum, not that of older points scrolled out of the row
         many = deque((base["t"] - 101 + i, 1000.0 if i < 30 else 10.0, None, None) for i in range(100))

@@ -267,7 +267,9 @@ def tick(stdscr, args, state):
     if not state["model_name"] and not cur.get("_error"):
         state["model_name"], state["context_length"] = _model_card(args.host, args.port)
     if not cur.get("_error"):
-        cur["running_for"] = _running_for(prev, cur, max_gap=3.0 * args.interval)
+        # 3 intervals, at least 10 s: a poll's two fetches can take up to 5 s each
+        # (common.http_get's timeout) on a slow link without any outage
+        cur["running_for"] = _running_for(prev, cur, max_gap=max(3.0 * args.interval, 10.0))
         state["history"].append(cur)
     draw(stdscr, cur, prev, state["history"], state["start_time"], args.host, args.port,
          args.interval, state["model_name"], rate_hist=state["rate_hist"],
@@ -380,9 +382,10 @@ def _kv_rate(old, new):
 
 def _kv_window(history):
     """(growth, seconds) summed over the consecutive sample pairs of the window
-    whose growth is known, as _kv_rate defines it: a pair with no lane counted
-    but some lane changed is skipped in both sums, not read as 0 growth.
-    (None, None) when a pair lacks per-lane positions or no pair is known."""
+    whose growth is known, as _kv_rate defines it: a pair without usable
+    per-lane positions, or with no lane counted but some lane changed, is
+    skipped in both sums, not read as 0 growth. (None, None) when no pair is
+    known."""
     if history is None or len(history) < 2:
         return None, None
     items = list(history)
@@ -390,7 +393,7 @@ def _kv_window(history):
     for old, new in zip(items, items[1:]):
         g, counted, changed = _kv_growth(old, new)
         if g is None:
-            return None, None
+            continue
         dt = _dt(new, old)
         if dt is None or (counted == 0 and changed > 0):
             continue
@@ -488,8 +491,9 @@ def _draw_parts(stdscr, y, x, width, label, parts, sep=" · ", value_color=COLOR
     """One logical row of fields, wrapped onto continuation rows instead of
     clipped at the frame edge (a long-running server's counters widen every
     field). A field wider than a whole row is split at its own ' · '
-    separators (a breakdown such as the finish reasons), and only a single
-    item still wider than the row is broken by characters. Returns the next y."""
+    separators (a breakdown such as the finish reasons); an item still wider
+    than the row breaks between words, and only a single word wider than the
+    row is cut by characters. Returns the next y."""
     lab = _label(label, label_width)
     room = max(10, width - len(lab) - 4)      # "│ " + label + " " + one spare column
     fields = []

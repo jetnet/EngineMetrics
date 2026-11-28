@@ -523,8 +523,8 @@ So the dashboard shows both kinds, each named for what it measures:
   running > 0 while the age still counts the idle time, which OPERATIONS.md
   calls expected. So `CHECK` (also red) appears only when requests have also
   stayed in flight for 120 s by the dashboard's own clock; a gap of more than
-  three poll intervals since the last good poll (an outage) restarts that
-  count. A high age while the server is idle-waiting is never flagged.
+  three poll intervals (and at least 10 s, since one poll's two fetches can take
+  up to 5 s each) since the last good poll, an outage, restarts that count. A high age while the server is idle-waiting is never flagged.
 - **Restarts**: `velogb10_uptime_seconds` going backwards, another build
   commit, or a cumulative counter going backwards drops the rate window and
   re-reads the model card.
