@@ -267,9 +267,11 @@ def tick(stdscr, args, state):
     if not state["model_name"] and not cur.get("_error"):
         state["model_name"], state["context_length"] = _model_card(args.host, args.port)
     if not cur.get("_error"):
-        # 3 intervals, at least 10 s: a poll's two fetches can take up to 5 s each
-        # (common.http_get's timeout) on a slow link without any outage
-        cur["running_for"] = _running_for(prev, cur, max_gap=max(3.0 * args.interval, 10.0))
+        # The gap between poll starts is the previous tick (its two fetches can
+        # take up to 5 s each: common.http_get's timeout) plus the entrypoint's
+        # getch() wait of up to one interval, so a slow link without any outage
+        # can reach interval + 10 s; beyond that, or 3 intervals, it is an outage.
+        cur["running_for"] = _running_for(prev, cur, max_gap=max(3.0 * args.interval, args.interval + 10.0))
         state["history"].append(cur)
     draw(stdscr, cur, prev, state["history"], state["start_time"], args.host, args.port,
          args.interval, state["model_name"], rate_hist=state["rate_hist"],

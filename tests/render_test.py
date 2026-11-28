@@ -1982,11 +1982,11 @@ if __name__ == "__main__":
         tstate["prev"]["t"] -= 100.0                  # an outage: 100 s since the last good poll
         velogb10.tick(FakeScr(), targs, tstate)
         assert tstate["prev"]["running_for"] == 0.0, tstate["prev"]["running_for"]
-        # the cap has a 10 s floor: at --interval 2 (3 intervals = 6 s) a 9 s
-        # gap, two slow fetches, still accumulates
-        tstate["prev"]["t"] -= 9.0
+        # the cap is max(3 intervals, interval + 10 s): at --interval 2 an 11 s
+        # gap (two slow 5 s fetches plus the 2 s wait) still accumulates
+        tstate["prev"]["t"] -= 11.0
         velogb10.tick(FakeScr(), targs, tstate)
-        assert 8.9 < tstate["prev"]["running_for"] < 10.0, tstate["prev"]["running_for"]
+        assert 10.9 < tstate["prev"]["running_for"] < 12.0, tstate["prev"]["running_for"]
         # the CHECK reaches the screen through tick(): running_for must be set
         # before draw() (interval 60 s, so the outage cap is 180 s)
         _common.http_get = velogb10_server(metrics=(
