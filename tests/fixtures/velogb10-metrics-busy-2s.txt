@@ -1,0 +1,1050 @@
+# HELP velogb10_build_info Build identity (value is always 1).
+# TYPE velogb10_build_info gauge
+velogb10_build_info{version="0.8.1",commit="05530eb4743cffdbee72f78cd6b3d911d3ce3993",dirty="0",kernel_build="51a214cddc5395e4"} 1
+# HELP velogb10_engine_alive 1 while the engine serves, 0 once it is dead (/health answers 503).
+# TYPE velogb10_engine_alive gauge
+velogb10_engine_alive 1
+# HELP velogb10_uptime_seconds Seconds since the server started.
+# TYPE velogb10_uptime_seconds gauge
+velogb10_uptime_seconds 182.3
+# HELP velogb10_df2_rounds_total DFlash2 draft rounds served on this boot (the --draft-dir speculator; nvfp4 trunk-path arm; scripts/owner_check.py prints it).
+# TYPE velogb10_df2_rounds_total counter
+velogb10_df2_rounds_total 0
+# HELP velogb10_tp_proxy_parks_total CPUIDLE: times a TP proxy on this process left its spin for the idle tier (a WFE wait after --proxy-idle-us with no epoch owed). 0 on a TP server that has sat idle = the tier never ran; it should grow about once per quiet gap (between requests), not once per step.
+# TYPE velogb10_tp_proxy_parks_total counter
+velogb10_tp_proxy_parks_total 154422
+# HELP velogb10_tp_proxy_parked_seconds_total CPUIDLE: seconds TP proxies on this process spent in the idle tier instead of spinning a core.
+# TYPE velogb10_tp_proxy_parked_seconds_total counter
+velogb10_tp_proxy_parked_seconds_total 275.531
+# HELP velogb10_gpu_wait_hybrid_waits_total CPUIDLE --gpu-wait hybrid: GPU waits that slept part of the wait instead of spinning (0 with requests served = the hybrid wait never ran: --gpu-wait spin, or no wait was long enough).
+# TYPE velogb10_gpu_wait_hybrid_waits_total counter
+velogb10_gpu_wait_hybrid_waits_total 22396
+# HELP velogb10_gpu_wait_slept_seconds_total CPUIDLE: seconds the waiting thread slept instead of spinning a core.
+# TYPE velogb10_gpu_wait_slept_seconds_total counter
+velogb10_gpu_wait_slept_seconds_total 140.654
+# HELP velogb10_gpu_wait_early_total CPUIDLE: hybrid waits whose GPU finished before the spin window opened (each one woke up to one 200 us slice late; should stay a small fraction of the waits).
+# TYPE velogb10_gpu_wait_early_total counter
+velogb10_gpu_wait_early_total 460
+# HELP velogb10_gpu_wait_policy NIGHT1 --gpu-wait: 1 for the resolved policy (spin|hybrid|block).
+# TYPE velogb10_gpu_wait_policy gauge
+velogb10_gpu_wait_policy{policy="hybrid"} 1
+# HELP velogb10_gpu_wait_context_flags NIGHT1: the CUDA primary context scheduling flags this process set and read back (1 = spin, 4 = blocking sync, 0 = not set: the driver's default).
+# TYPE velogb10_gpu_wait_context_flags gauge
+velogb10_gpu_wait_context_flags 1
+# HELP velogb10_thermal_guard NIGHT1 --thermal-guard: 1 = GPU work is paced by the box temperature, 0 = off (or not started: no GPU work yet / no thermal zone).
+# TYPE velogb10_thermal_guard gauge
+velogb10_thermal_guard 1
+# HELP velogb10_thermal_celsius NIGHT1: the hottest ACPI board zone now, its peak since boot, and the governor's soft / hard limits (C).
+# TYPE velogb10_thermal_celsius gauge
+velogb10_thermal_celsius{which="now"} 75.6
+velogb10_thermal_celsius{which="peak"} 76.2
+velogb10_thermal_celsius{which="soft"} 85.0
+velogb10_thermal_celsius{which="hard"} 90.0
+# HELP velogb10_thermal_paced_seconds_total NIGHT1: seconds GPU work was paused between the soft and the hard limit.
+# TYPE velogb10_thermal_paced_seconds_total counter
+velogb10_thermal_paced_seconds_total 0.000
+# HELP velogb10_thermal_held_seconds_total NIGHT1: seconds new GPU work waited at or above the hard limit.
+# TYPE velogb10_thermal_held_seconds_total counter
+velogb10_thermal_held_seconds_total 0.000
+# HELP velogb10_thermal_holds_total NIGHT1: pauses at or above the hard limit.
+# TYPE velogb10_thermal_holds_total counter
+velogb10_thermal_holds_total 0
+# HELP velogb10_thermal_paced_total NIGHT1: pauses between the soft and the hard limit.
+# TYPE velogb10_thermal_paced_total counter
+velogb10_thermal_paced_total 0
+# HELP velogb10_exl3_ple_width_accepted_total PLE n-gram rows whose group width K was outside {5,6} but inside 1..=8, loaded and served (B9 width closure; 0 = never ran).
+# TYPE velogb10_exl3_ple_width_accepted_total counter
+velogb10_exl3_ple_width_accepted_total 1
+# HELP velogb10_ple_warm_ahead_chunks_total prefill chunks whose next chunk's n-gram (PLE) rows were read ahead into the page cache (SSD-resident table only; 0 = never ran).
+# TYPE velogb10_ple_warm_ahead_chunks_total counter
+velogb10_ple_warm_ahead_chunks_total 7
+# HELP velogb10_ple_warm_ahead_rows_total n-gram (PLE) rows covered by the read-ahead.
+# TYPE velogb10_ple_warm_ahead_rows_total counter
+velogb10_ple_warm_ahead_rows_total 1344
+# HELP velogb10_ple_warm_ahead_reads_total deduplicated 4 KB page reads the read-ahead issued.
+# TYPE velogb10_ple_warm_ahead_reads_total counter
+velogb10_ple_warm_ahead_reads_total 1344
+# HELP velogb10_exl3_w4moe_width_served_total persistent grouped-expert (--w4moe) launches at a non-3 expert width (B10 width closure; 0 = never ran).
+# TYPE velogb10_exl3_w4moe_width_served_total counter
+velogb10_exl3_w4moe_width_served_total 12180
+# HELP velogb10_exl3_devroute_fallback_total #26 TP-B: prefill rounds that asked for the host-routed MoE arm under TP and were served by the device-routed EP arm instead (one clear line at boot; this counter moves when it ran).
+# TYPE velogb10_exl3_devroute_fallback_total counter
+velogb10_exl3_devroute_fallback_total 0
+# HELP velogb10_exl3_pf_kernel_width_fallback_total #26 Fix 3: prefill layers whose width the pipelined expert kernel (xq_moe_pf*: K 2..7 and 1.5/2.5/3.5) cannot decode, served by the wide tiles kernel instead (one clear line per boot; 0 = never ran).
+# TYPE velogb10_exl3_pf_kernel_width_fallback_total counter
+velogb10_exl3_pf_kernel_width_fallback_total 0
+# HELP velogb10_exl3_kv_cache_fallback_total EXL3 boots that were asked for --kv-cache bf16 (the EXL3 engine has no bf16 KV store) and served f16 instead (the same 2 bytes per value; one clear line at boot). 0 = never happened.
+# TYPE velogb10_exl3_kv_cache_fallback_total counter
+velogb10_exl3_kv_cache_fallback_total 0
+# HELP velogb10_exl3_mtp_skipped_total #26 Fix 4: boots whose draft head exceeded the served width set and were served WITHOUT speculation
+# TYPE velogb10_exl3_mtp_skipped_total counter
+velogb10_exl3_mtp_skipped_total 0
+# HELP velogb10_exl3_ngram_embed_rows_total Token-embedding rows decoded from ngram trellis rings at load (exl3 1.6.3 packs; 0 = the plain embed path ran).
+# TYPE velogb10_exl3_ngram_embed_rows_total counter
+velogb10_exl3_ngram_embed_rows_total 0
+# HELP velogb10_exl3_frac_pf_bridge_rows_total Prefill rows served by the fractional-k2 decode-moe bridge (LEG-B; no pf kernel decodes k2=3/5/7).
+# TYPE velogb10_exl3_frac_pf_bridge_rows_total counter
+velogb10_exl3_frac_pf_bridge_rows_total 0
+# HELP velogb10_exl3_frac_expert_rounds_total K35: MoE layer rounds whose routed experts ran the fractional-width grouped body (K = 1.5/2.5/3.5, label k2 = 3/5/7; decode, verify, MTP draft and the prefill bridge; eager calls plus graph replays — a capture executes nothing and is not counted). Absent = that width never served.
+# TYPE velogb10_exl3_frac_expert_rounds_total counter
+# HELP velogb10_exl3_k78_expert_rounds_total K8EXP: MoE layer rounds whose routed experts are K = 7 or K = 8 (label k2 = 14 / 16; decode, verify, MTP draft; eager calls plus graph replays). K = 7 runs the integer expert family (a1b7 / WP20 b7); K = 8 runs the plain grouped chain on its own entry (xq_gemm_grouped_b8). Absent = that width never served.
+# TYPE velogb10_exl3_k78_expert_rounds_total counter
+# HELP velogb10_exl3_frac_pf_wide_rows_total K35: prefill expert rows (token x top-k) served by the fractional-width wide-tiles body (exl3_hmma_gemm_wide_tiles, EXL3_FRAC_BITS case), by k2. Absent = no fractional prefill ran there (the bridge counter above covers the host-routed arm).
+# TYPE velogb10_exl3_frac_pf_wide_rows_total counter
+# HELP velogb10_exl3_frac_pf_pipelined_rows_total PFHALF: prefill expert rows (token x top-k) served by the pipelined kernel's fractional-width HALF body (xq_moe_pf, EXL3_FRAC_BITS case), by k2. Absent = no fractional layer prefilled on the pipelined kernel (it took the wide-tiles body above, or never ran).
+# TYPE velogb10_exl3_frac_pf_pipelined_rows_total counter
+# HELP velogb10_df2_mask_row_override 1 if the draft's mask row measured DAMAGED at load and the artifact's BF16 copy override is engaged (0 otherwise).
+# TYPE velogb10_df2_mask_row_override gauge
+velogb10_df2_mask_row_override 0
+# HELP velogb10_draft_vocab_rows Token ids the MTP drafter may propose (--draft-vocab, FR-Spec); 0 = no reduced draft head, the drafter reads the full vocabulary.
+# TYPE velogb10_draft_vocab_rows gauge
+velogb10_draft_vocab_rows 0
+# HELP velogb10_draft_vocab_full_rows The model's full vocabulary (the denominator of velogb10_draft_vocab_rows; 0 when no reduced draft head was built).
+# TYPE velogb10_draft_vocab_full_rows gauge
+velogb10_draft_vocab_full_rows 0
+# HELP velogb10_draft_vocab_steps_total MTP draft tokens picked from the reduced draft head (--draft-vocab engaged).
+# TYPE velogb10_draft_vocab_steps_total counter
+velogb10_draft_vocab_steps_total 0
+# HELP velogb10_max_batch Lane capacity (--max-batch).
+# TYPE velogb10_max_batch gauge
+velogb10_max_batch 3
+# HELP velogb10_max_batch_requested The --max-batch the command line asked for, before the 16-lane serving cap (EXL3 and NVFP4 trunk servers; PREHARD1).
+# TYPE velogb10_max_batch_requested gauge
+velogb10_max_batch_requested 3
+# HELP velogb10_exl3_dense_splitk_calls_total DSPLITK: EXL3 trunk dense-attention calls served split-K over the context (--exl3-dense-splitk on; eager calls and graph captures, replays not counted). Absent = never.
+# TYPE velogb10_exl3_dense_splitk_calls_total counter
+# HELP velogb10_exl3_ctx_clamped 1 when this EXL3 TP=1 boot could not fit even one lane at the asked --max-seq-len and booted one lane at the longest context that fits (CTXCLAMP, owner 2026-11-07); labels: asked, served. Absent = no context clamp.
+# TYPE velogb10_exl3_ctx_clamped gauge
+# HELP velogb10_exl3_pf_tc_rows_total PFTC: EXL3 prefill rows (per attention layer) whose dense attention ran on the tensor-core kernels (--exl3-dense-pf-tc on). Absent = never.
+# TYPE velogb10_exl3_pf_tc_rows_total counter
+# HELP velogb10_requests_running Requests holding a lane.
+# TYPE velogb10_requests_running gauge
+velogb10_requests_running 3
+# HELP velogb10_requests_waiting Requests queued for a lane.
+# TYPE velogb10_requests_waiting gauge
+velogb10_requests_waiting 0
+# HELP velogb10_over_cap_arrivals_total Requests that arrived beyond what the lane cap can run at once (a busy server, or a burst the queue must absorb): queued = waited for a lane, then served; rejected = waiting limit, 503 server_busy.
+# TYPE velogb10_over_cap_arrivals_total counter
+velogb10_over_cap_arrivals_total{disposition="queued"} 0
+velogb10_over_cap_arrivals_total{disposition="rejected"} 0
+# HELP velogb10_top_k_capped_total Sampled requests that asked for no top-k truncation (top_k 0 or negative) or more than 64 candidates on a model family whose GPU sampler keeps at most 64; served with top_k 64 (the EXL3 server and --cpu-sample apply no such limit).
+# TYPE velogb10_top_k_capped_total counter
+velogb10_top_k_capped_total 0
+# HELP velogb10_thinking_budget_requests_total Requests that sent thinking_token_budget: applied = the budget was enforced; unsupported = this model or serving path cannot enforce it, so the request ran without it.
+# TYPE velogb10_thinking_budget_requests_total counter
+velogb10_thinking_budget_requests_total{disposition="applied"} 0
+velogb10_thinking_budget_requests_total{disposition="unsupported"} 0
+# HELP velogb10_thinking_budget_forced_total Reasoning blocks the thinking budget ended (the end-of-thinking marker was emitted by the server at the budget).
+# TYPE velogb10_thinking_budget_forced_total counter
+velogb10_thinking_budget_forced_total 0
+# HELP velogb10_logprobs_requests_total Requests that asked for logprobs: served = returned; unsupported = this serving engine does not compute them; withheld = --scrub-tool-secrets is on; stream = stream=true, not wired yet. All but served get logprobs null.
+# TYPE velogb10_logprobs_requests_total counter
+velogb10_logprobs_requests_total{disposition="served"} 0
+velogb10_logprobs_requests_total{disposition="unsupported"} 0
+velogb10_logprobs_requests_total{disposition="withheld"} 0
+velogb10_logprobs_requests_total{disposition="stream"} 0
+# HELP velogb10_logprobs_spec_rows_total Generated tokens whose log probabilities were read from a speculative round's verify rows (logprobs keep speculation).
+# TYPE velogb10_logprobs_spec_rows_total counter
+velogb10_logprobs_spec_rows_total 0
+# HELP velogb10_json_schema_requests_total response_format json_schema requests: enforced = token mask armed (x-json-schema-enforced: full); unenforced = served unconstrained (x-json-schema-enforced: none).
+# TYPE velogb10_json_schema_requests_total counter
+velogb10_json_schema_requests_total{disposition="enforced"} 0
+velogb10_json_schema_requests_total{disposition="unenforced"} 0
+# HELP velogb10_spec_off_lanes_total EXL3 lanes that decoded without speculation because the request asked for logprobs or a schema mask.
+# TYPE velogb10_spec_off_lanes_total counter
+velogb10_spec_off_lanes_total{why="logprobs"} 0
+velogb10_spec_off_lanes_total{why="schema"} 0
+# HELP velogb10_unknown_options Unknown '--' options seen at startup (warned and ignored; F7b).
+# TYPE velogb10_unknown_options gauge
+velogb10_unknown_options 0
+# HELP velogb10_requests_total Finished requests by finish reason.
+# TYPE velogb10_requests_total counter
+velogb10_requests_total{finish="stop"} 23
+velogb10_requests_total{finish="length"} 0
+velogb10_requests_total{finish="tool_calls"} 49
+velogb10_requests_total{finish="error"} 0
+velogb10_requests_total{finish="cancelled"} 0
+# HELP velogb10_scrub_hits_total Spans redacted by --scrub-tool-secrets since boot, by layer (advisory liveness; a span split by the pending cap can count twice). layer=provenance: matches of strings extracted from this conversation's tool results; layer=pattern: key-shaped text. Zero forever when the flag is off (the default).
+# TYPE velogb10_scrub_hits_total counter
+velogb10_scrub_hits_total{layer="provenance"} 0
+velogb10_scrub_hits_total{layer="pattern"} 0
+# HELP velogb10_prompt_tokens_total Prompt tokens of finished requests.
+# TYPE velogb10_prompt_tokens_total counter
+velogb10_prompt_tokens_total 117384
+# HELP velogb10_prompt_tokens_cached_total Prompt tokens served from the prefix cache (prefill skipped) of finished requests.
+# TYPE velogb10_prompt_tokens_cached_total counter
+velogb10_prompt_tokens_cached_total 82406
+# HELP velogb10_generation_tokens_total Generated tokens of finished requests.
+# TYPE velogb10_generation_tokens_total counter
+velogb10_generation_tokens_total 15341
+# HELP velogb10_time_to_first_token_seconds Request receipt to first generated token (queueing + prefill).
+# TYPE velogb10_time_to_first_token_seconds histogram
+velogb10_time_to_first_token_seconds_bucket{le="0.05"} 0
+velogb10_time_to_first_token_seconds_bucket{le="0.1"} 0
+velogb10_time_to_first_token_seconds_bucket{le="0.25"} 24
+velogb10_time_to_first_token_seconds_bucket{le="0.5"} 62
+velogb10_time_to_first_token_seconds_bucket{le="1"} 70
+velogb10_time_to_first_token_seconds_bucket{le="2.5"} 72
+velogb10_time_to_first_token_seconds_bucket{le="5"} 72
+velogb10_time_to_first_token_seconds_bucket{le="10"} 72
+velogb10_time_to_first_token_seconds_bucket{le="30"} 72
+velogb10_time_to_first_token_seconds_bucket{le="60"} 72
+velogb10_time_to_first_token_seconds_bucket{le="120"} 72
+velogb10_time_to_first_token_seconds_bucket{le="300"} 72
+velogb10_time_to_first_token_seconds_bucket{le="+Inf"} 72
+velogb10_time_to_first_token_seconds_sum 25.082623
+velogb10_time_to_first_token_seconds_count 72
+# HELP velogb10_request_duration_seconds Request receipt to the end of its response.
+# TYPE velogb10_request_duration_seconds histogram
+velogb10_request_duration_seconds_bucket{le="0.5"} 1
+velogb10_request_duration_seconds_bucket{le="1"} 1
+velogb10_request_duration_seconds_bucket{le="2.5"} 15
+velogb10_request_duration_seconds_bucket{le="5"} 36
+velogb10_request_duration_seconds_bucket{le="10"} 58
+velogb10_request_duration_seconds_bucket{le="30"} 71
+velogb10_request_duration_seconds_bucket{le="60"} 72
+velogb10_request_duration_seconds_bucket{le="120"} 72
+velogb10_request_duration_seconds_bucket{le="300"} 72
+velogb10_request_duration_seconds_bucket{le="600"} 72
+velogb10_request_duration_seconds_bucket{le="1800"} 72
+velogb10_request_duration_seconds_bucket{le="+Inf"} 72
+velogb10_request_duration_seconds_sum 460.298333
+velogb10_request_duration_seconds_count 72
+# HELP velogb10_prefill_tokens_per_second Prompt tokens / time to first token, per request (includes queueing).
+# TYPE velogb10_prefill_tokens_per_second histogram
+velogb10_prefill_tokens_per_second_bucket{le="100"} 0
+velogb10_prefill_tokens_per_second_bucket{le="250"} 0
+velogb10_prefill_tokens_per_second_bucket{le="500"} 2
+velogb10_prefill_tokens_per_second_bucket{le="1000"} 3
+velogb10_prefill_tokens_per_second_bucket{le="2000"} 17
+velogb10_prefill_tokens_per_second_bucket{le="3000"} 21
+velogb10_prefill_tokens_per_second_bucket{le="4000"} 29
+velogb10_prefill_tokens_per_second_bucket{le="6000"} 46
+velogb10_prefill_tokens_per_second_bucket{le="8000"} 58
+velogb10_prefill_tokens_per_second_bucket{le="12000"} 68
+velogb10_prefill_tokens_per_second_bucket{le="+Inf"} 72
+velogb10_prefill_tokens_per_second_sum 386385.503493
+velogb10_prefill_tokens_per_second_count 72
+# HELP velogb10_decode_tokens_per_second Per-request generation rate after the first token.
+# TYPE velogb10_decode_tokens_per_second histogram
+velogb10_decode_tokens_per_second_bucket{le="5"} 0
+velogb10_decode_tokens_per_second_bucket{le="10"} 0
+velogb10_decode_tokens_per_second_bucket{le="20"} 0
+velogb10_decode_tokens_per_second_bucket{le="30"} 13
+velogb10_decode_tokens_per_second_bucket{le="50"} 67
+velogb10_decode_tokens_per_second_bucket{le="75"} 71
+velogb10_decode_tokens_per_second_bucket{le="100"} 72
+velogb10_decode_tokens_per_second_bucket{le="150"} 72
+velogb10_decode_tokens_per_second_bucket{le="200"} 72
+velogb10_decode_tokens_per_second_bucket{le="300"} 72
+velogb10_decode_tokens_per_second_bucket{le="500"} 72
+velogb10_decode_tokens_per_second_bucket{le="+Inf"} 72
+velogb10_decode_tokens_per_second_sum 2780.933414
+velogb10_decode_tokens_per_second_count 72
+# HELP velogb10_process_rss_bytes Resident set size of the server process.
+# TYPE velogb10_process_rss_bytes gauge
+velogb10_process_rss_bytes 7638417408
+# HELP velogb10_thread_count OS threads of the server process (leak tripwire).
+# TYPE velogb10_thread_count gauge
+velogb10_thread_count 11
+# HELP velogb10_open_fds Open file descriptors (leak tripwire).
+# TYPE velogb10_open_fds gauge
+velogb10_open_fds 179
+# HELP velogb10_mem_available_bytes Box MemAvailable (the memwatch metric).
+# TYPE velogb10_mem_available_bytes gauge
+velogb10_mem_available_bytes 65284624384
+# HELP velogb10_mem_min_available_bytes Minimum MemAvailable seen since boot.
+# TYPE velogb10_mem_min_available_bytes gauge
+velogb10_mem_min_available_bytes 65281392640
+# HELP velogb10_scheduler_steps_total Scheduler rounds STARTED since boot (a round in progress, or one that never completes, is counted; so is a pass whose lanes were all cancelled before it ran).
+# TYPE velogb10_scheduler_steps_total counter
+velogb10_scheduler_steps_total 1553
+# HELP velogb10_scheduler_busy 1 from the start of a decode round until the scheduler next blocks idle-waiting for a request, else 0. Only a decode round sets it: a server that was idle still reads 0 while it admits and prefills its first request.
+# TYPE velogb10_scheduler_busy gauge
+velogb10_scheduler_busy 1
+# HELP velogb10_scheduler_last_step_age_seconds Seconds since the scheduler last COMPLETED a round or a prefill chunk (uptime if none yet; grows while idle: alert on a high value only together with scheduler_busy == 1, or with requests_running > 0 for a stall during the first request's prefill).
+# TYPE velogb10_scheduler_last_step_age_seconds gauge
+velogb10_scheduler_last_step_age_seconds 0.166
+# HELP velogb10_graph_cache_entries CUDA graphs the engine holds now (captured at boot and, lazily, the first time a new step shape runs).
+# TYPE velogb10_graph_cache_entries gauge
+velogb10_graph_cache_entries 307
+# HELP velogb10_graph_cache_mixed_step_entries Mixed-regime decode-step CUDA graphs the engine holds now (per-row attention regime: one is captured the first time a step shape is seen; they are never dropped and not capped, so the value only grows; they are also counted in velogb10_graph_cache_entries).
+# TYPE velogb10_graph_cache_mixed_step_entries gauge
+velogb10_graph_cache_mixed_step_entries 3
+# HELP velogb10_graph_capture_invalidated_total CUDA graph captures that ended CUDA_ERROR_STREAM_CAPTURE_INVALIDATED since boot: a CUDA call that is illegal inside stream capture landed in the capture window (from another thread, e.g. the vision tower, or from the capturing thread itself), so no graph was produced and the step ran eagerly. The lazily captured shapes (EXL3 step/verify/packed-verify/draft/reprime graphs, the NVFP4 verify graph, the DFlash2 inject graph) are captured again at their next use; the three boot-time graphs (NVFP4 decode set, NVFP4 decode+sample per batch size, the DFlash2 draft round) are not retried and stay eager for the boot (the [graph] log line says which). Expected 0.
+# TYPE velogb10_graph_capture_invalidated_total counter
+velogb10_graph_capture_invalidated_total 0
+# HELP velogb10_graph_capture_failed_total CUDA graph captures that produced no graph for a reason other than an invalidated capture, since boot: cuStreamBeginCapture refused, cuStreamEndCapture returned another status, a body error during capture, cuGraphInstantiate failed, or the TP graph-spine audit refused the graph (also counted by the idle line's spine tally). Same recovery per graph family as the invalidated counter (eager now; captured again at the next use for the lazy shapes, not retried for the three boot-time graphs). Expected 0.
+# TYPE velogb10_graph_capture_failed_total counter
+velogb10_graph_capture_failed_total 0
+# HELP velogb10_kv_positions_capacity Static KV allocation in positions: --max-batch lanes x the served context window (--max-seq-len after any clamp). A position is one token of one lane's context, not a byte; every lane owns its own window and cannot borrow from another.
+# TYPE velogb10_kv_positions_capacity gauge
+velogb10_kv_positions_capacity 393216
+# HELP velogb10_kv_positions_used Positions held by requests that are running now, summed over lanes: each lane's prompt (prefilled so far, including a prefix served from the cache) plus the tokens it has generated, to within one token (the newest token is stored when the next one is computed). Updated once per scheduler step and per prefill chunk. 0 when no request runs; speculative rows not yet accepted are not counted.
+# TYPE velogb10_kv_positions_used gauge
+velogb10_kv_positions_used 4367
+# HELP velogb10_kv_positions_peak Highest velogb10_kv_positions_used since boot.
+# TYPE velogb10_kv_positions_peak gauge
+velogb10_kv_positions_peak 11360
+# HELP velogb10_kv_positions_cached Prompt positions that idle lanes keep for the prefix cache, summed over lanes (reused when the next prompt on that lane starts with the same tokens, overwritten otherwise). Not part of positions_used; a lane that is running counts as used only.
+# TYPE velogb10_kv_positions_cached gauge
+velogb10_kv_positions_cached 0
+# HELP velogb10_kv_lane_positions_capacity One lane's window in positions (the same for every lane).
+# TYPE velogb10_kv_lane_positions_capacity gauge
+velogb10_kv_lane_positions_capacity{lane="0"} 131072
+velogb10_kv_lane_positions_capacity{lane="1"} 131072
+velogb10_kv_lane_positions_capacity{lane="2"} 131072
+# HELP velogb10_kv_lane_positions_used Positions the request running on this lane holds now (0 = the lane is free). Sums to velogb10_kv_positions_used.
+# TYPE velogb10_kv_lane_positions_used gauge
+velogb10_kv_lane_positions_used{lane="0"} 802
+velogb10_kv_lane_positions_used{lane="1"} 2491
+velogb10_kv_lane_positions_used{lane="2"} 1074
+# HELP velogb10_kv_lane_positions_peak Highest velogb10_kv_lane_positions_used of this lane since boot (the longest context it has held; compare with velogb10_kv_lane_positions_capacity to size --max-seq-len).
+# TYPE velogb10_kv_lane_positions_peak gauge
+velogb10_kv_lane_positions_peak{lane="0"} 4101
+velogb10_kv_lane_positions_peak{lane="1"} 5492
+velogb10_kv_lane_positions_peak{lane="2"} 3265
+# HELP velogb10_kv_lane_positions_cached Prompt positions this lane keeps for the prefix cache while it is free (0 while a request runs on it).
+# TYPE velogb10_kv_lane_positions_cached gauge
+velogb10_kv_lane_positions_cached{lane="0"} 0
+velogb10_kv_lane_positions_cached{lane="1"} 0
+velogb10_kv_lane_positions_cached{lane="2"} 0
+# HELP velogb10_kv_allocated_bytes Bytes allocated at boot for per-position state, on this process (with --tp: the head's share only). trunk_kv = the attention K/V cache in the --kv-cache format; indexer_keys = the sparse-attention index planes; draft_head = the speculation head's own cache. Fixed for the life of the process; the per-lane recurrent state and the prefix checkpoints are not included.
+# TYPE velogb10_kv_allocated_bytes gauge
+velogb10_kv_allocated_bytes{kind="trunk_kv"} 2566933632
+velogb10_kv_allocated_bytes{kind="indexer_keys"} 1509958656
+velogb10_kv_allocated_bytes{kind="draft_head"} 553652160
+# HELP velogb10_lane_pack_rounds_total EXL3 scheduler rounds by arm since boot: packed = packed speculative verifies (ONE verify serving two requests; lane packing is on by default, --lane-pack off disables it), serial = lone speculative rounds (one request each; a request's control rounds and its plain steps at the end of its window or budget count here), shared_plain = shared plain steps of the load-adaptive policy (--spec-lanes-max). The plain batch of MTP-off requests is not counted.
+# TYPE velogb10_lane_pack_rounds_total counter
+velogb10_lane_pack_rounds_total{arm="packed"} 1386
+velogb10_lane_pack_rounds_total{arm="serial"} 1445
+velogb10_lane_pack_rounds_total{arm="shared_plain"} 121
+# HELP velogb10_lane_pack_lane_rounds_total LANE rounds (one per request per packed verify: two per packed round) served by a packed speculative verify since boot, by the kind of request: sampled_real_q = a sampled request whose rows verify by the real-q ratio rule (--spec-sampling ratio, the default), sampled_match = a sampled request under --spec-sampling match, greedy = temperature 0. Always 0 with --lane-pack off.
+# TYPE velogb10_lane_pack_lane_rounds_total counter
+velogb10_lane_pack_lane_rounds_total{kind="sampled_real_q"} 2772
+velogb10_lane_pack_lane_rounds_total{kind="sampled_match"} 0
+velogb10_lane_pack_lane_rounds_total{kind="greedy"} 0
+# HELP velogb10_mtp_prime_batch_total Shared plain-step primes served by the BATCHED single-launch path (xq_gather_tap_rows + one re-prime pass + xq_attn_kv_prefill_pairs) since boot; velogb10_mtp_prime_batch_lanes_total counts the head-row lanes those steps carried. 0 with --exl3-prime-batch off; steps that fall back to the per-lane loop are NOT counted.
+# TYPE velogb10_mtp_prime_batch_total counter
+velogb10_mtp_prime_batch_total 121
+# TYPE velogb10_mtp_prime_batch_lanes_total counter
+velogb10_mtp_prime_batch_lanes_total 344
+# HELP velogb10_lane_pack_skip_total LANE rounds (one per request per scheduler step, not requests) that ran their own lone round outside a packed verify while lane packing was active and at least two requests were busy, by the reason that lane was not packed. NOT counted: steps the load-adaptive policy gave to the shared plain step (--spec-lanes-max; see velogb10_lane_pack_rounds_total{arm="shared_plain"}), and a lone request. When a pair falls back to serial rounds for the control cadence BOTH of its lanes are counted as `control`, although only one of them owes the control round. Always 0 with --lane-pack off.
+# TYPE velogb10_lane_pack_skip_total counter
+velogb10_lane_pack_skip_total{reason="few_packable"} 0
+velogb10_lane_pack_skip_total{reason="odd_lane"} 343
+velogb10_lane_pack_skip_total{reason="prefill"} 10
+velogb10_lane_pack_skip_total{reason="mtp_off"} 0
+velogb10_lane_pack_skip_total{reason="control"} 6
+velogb10_lane_pack_skip_total{reason="probe"} 0
+velogb10_lane_pack_skip_total{reason="sampled"} 0
+velogb10_lane_pack_skip_total{reason="penalty"} 0
+velogb10_lane_pack_skip_total{reason="image"} 0
+velogb10_lane_pack_skip_total{reason="depth0"} 2
+velogb10_lane_pack_skip_total{reason="mixed_regime"} 1048
+velogb10_lane_pack_skip_total{reason="regime_clamp"} 11
+velogb10_lane_pack_skip_total{reason="no_graph"} 0
+velogb10_lane_pack_skip_total{reason="logprobs_tp"} 0
+# HELP velogb10_lane_pack_disabled 1 once a packed round failed and the packed arm was turned off for the rest of this boot (the server then runs the serial arm; restart to re-enable). Always 0 with --lane-pack off and on a healthy boot.
+# TYPE velogb10_lane_pack_disabled gauge
+# HELP velogb10_spec_lanes_est_tok_s The spec-lanes auto policy's estimate of the AGGREGATE tok/s the busy clients would see on each arm, at its last decision that compared real measurements (the busy lanes' speculation EMAs known): serial = the busy requests taking turns on their own speculative rounds (packed pairs where two lanes pack); shared = one plain step for all of them. The arm with the higher estimate runs, with 4% hysteresis. 0 means no such decision yet this boot (the policy rides its fallback threshold).
+# TYPE velogb10_spec_lanes_est_tok_s gauge
+velogb10_spec_lanes_est_tok_s{arm="serial"} 117.65862726087248
+velogb10_spec_lanes_est_tok_s{arm="shared"} 100.38120456326551
+# HELP velogb10_spec_lanes_shared_scale The learned correction the shared plain step's cost model carries for this boot's topology and content (1 = the fitted prior; learned from real shared steps; frozen at 1 until one runs).
+# TYPE velogb10_spec_lanes_shared_scale gauge
+velogb10_spec_lanes_shared_scale 0.739
+# HELP velogb10_spec_lanes_busy_lanes Busy lanes at the spec-lanes policy's last measured decision (the n of the shared-step cost model at that moment).
+# TYPE velogb10_spec_lanes_busy_lanes gauge
+velogb10_spec_lanes_busy_lanes 3
+# HELP velogb10_spec_lanes_decisions_total Spec-lanes auto decisions that compared real measurements (both arms' estimates known); decisions taken on the fallback threshold (an estimate missing) are not counted.
+# TYPE velogb10_spec_lanes_decisions_total counter
+velogb10_spec_lanes_decisions_total 1452
+# HELP velogb10_spec_lanes_switches_total Times the spec-lanes auto pick FLIPPED between arms since boot (to = the arm it flipped to). A large count says thrash; zero with all rounds on one arm says the policy is stuck (see the est gauges for why).
+# TYPE velogb10_spec_lanes_switches_total counter
+velogb10_spec_lanes_switches_total{to="shared"} 14
+velogb10_spec_lanes_switches_total{to="serial"} 14
+# HELP velogb10_spec_lanes_arm_ms_total Cumulative milliseconds the arm ran since boot (serial speculation rounds vs shared plain steps) and velogb10_spec_lanes_arm_tok_total the tokens it delivered: the exact time split behind the pick. kind=millisecond_count
+velogb10_spec_lanes_arm_ms_total{arm="shared"} 2992
+velogb10_spec_lanes_arm_tok_total{arm="shared"} 297
+velogb10_spec_lanes_arm_ms_total{arm="serial"} 111730
+velogb10_spec_lanes_arm_tok_total{arm="serial"} 13132
+# HELP velogb10_spec_lanes_measured_tok_s The MEASURED delivered aggregate tok/s of each arm (EWMA over the windows its rounds last folded; 0 = never ran recently): shared = plain steps for all busy lanes, serial = speculative rounds taking turns (packed pairs where two lanes pack). The auto pick compares these when both are fresh at the current busy count; the est_tok_s gauges are its modelled fallback. kind=rate_tokens_per_second
+# TYPE velogb10_spec_lanes_measured_tok_s gauge
+velogb10_spec_lanes_measured_tok_s{arm="shared"} 100.38120456326551
+velogb10_spec_lanes_measured_tok_s{arm="serial"} 117.65862726087248
+# HELP velogb10_spec_lanes_meter Which meter feeds the measured arm rates (--spec-arm-meter): 1 = v1 (each arm's rounds, rates shared across busy counts within one of each other), 2 = v2 (whole steps, per exact busy count, not inside a prefill). kind=mode
+# TYPE velogb10_spec_lanes_meter gauge
+velogb10_spec_lanes_meter 2
+# HELP velogb10_spec_lanes_meter_tp_sync_total --spec-arm-meter v2 under TP: metered steps whose step time every rank took from the head (one lockstep point per metered step, so the ranks fold identical rates and pick identical arms). 0 at TP=1. kind=step_count
+# TYPE velogb10_spec_lanes_meter_tp_sync_total counter
+velogb10_spec_lanes_meter_tp_sync_total 1256
+# HELP velogb10_spec_lanes_meter_replace_total --spec-arm-meter v2: probe windows whose measured rate contradicted the stored one by more than 15% and replaced it (instead of averaging). kind=fold_count
+# TYPE velogb10_spec_lanes_meter_replace_total counter
+velogb10_spec_lanes_meter_replace_total 4
+# HELP velogb10_spec_lanes_probes_total Arm-rate probe windows started: while one arm rides, a short window of the idle arm refreshes its measured rate so the pick stays grounded in delivery. kind=window_count
+# TYPE velogb10_spec_lanes_probes_total counter
+velogb10_spec_lanes_probes_total{arm="shared"} 11
+velogb10_spec_lanes_probes_total{arm="serial"} 1
+velogb10_lane_pack_disabled 0
+# HELP velogb10_lane_pack_active 1 when lane packing (--lane-pack, on by default) is ACTIVE on this boot (packed rounds can run); 0 when this boot serves without packed rounds: reason = why (the boot line prints the same), or `--lane-pack off`.
+# TYPE velogb10_lane_pack_active gauge
+velogb10_lane_pack_active{reason=""} 1
+# HELP velogb10_exl3_recon_forced_total EXL3 prefill-chain GEMMs that a module the wide trellis kernel cannot decode (bit width outside 3..=7 since P7 B5) served through the reconstruct + cuBLASLt arm instead of the arm --exl3-recon-min asked for, by the module's bit width. The boot log prints the once-per-boot line the first time it happens.
+# TYPE velogb10_exl3_recon_forced_total counter
+# HELP velogb10_exl3_psk_width_fallback_total EXL3 split-K chains that asked for the persistent PSK grid (--psk=1) but whose module bit width is outside the persistent bodies (2..=6): served by the plain split-K grid instead, by bit width. The boot log prints the once-per-boot line the first time it happens.
+# TYPE velogb10_exl3_psk_width_fallback_total counter
+# HELP velogb10_exl3_wp21_width_fallback_total EXL3 split-K chains that were eligible for the WP21 fused kernel but whose module k2 is outside the fused bodies (3..=14, e.g. k2 16 = the 8-bit MTP-head class): served by the plain 3-launch tail instead, by k2. The boot log prints one WARN the first time it happens.
+# TYPE velogb10_exl3_wp21_width_fallback_total counter
+velogb10_exl3_wp21_width_fallback_total{k2="16"} 59170
+# HELP velogb10_fp4l_pack 1 when the served model is an FP4-Local (NVIDIA ModelOpt MXFP8 + NVFP4) pack.
+# TYPE velogb10_fp4l_pack gauge
+velogb10_fp4l_pack 0
+# HELP velogb10_fp4l_dispatch_total FP4-Local weight-kernel host dispatches by weight class (mxfp8 dense, f16 dense, bf16 = stored bf16 bits, nvfp4 experts, exl3_mtp_sidecar = the opt-in EXL3 trellis MTP-head linears of --fp4l-mtp-sidecar) and row class (decode = 1 row, verify = 2..16 rows incl. packed lanes, prefill = more). Graph replays do not dispatch from the host: in graphed decode these grow at capture.
+# TYPE velogb10_fp4l_dispatch_total counter
+# HELP velogb10_fp4l_twin_total Host dispatches of the FP4-Local exact-precision twins of trunk kernels by op (stored bf16 mixers / router / embedding / shared gate / n-gram weights, fp32 norms). 0 under --fp4l-plain f16 --fp4l-norms f16. Graph replays do not dispatch from the host: in graphed decode these grow at capture.
+# TYPE velogb10_fp4l_twin_total counter
+# HELP velogb10_log_lines_dropped_total Log lines dropped because whatever reads the server's output stalled (the log queue was full).
+# TYPE velogb10_log_lines_dropped_total counter
+velogb10_log_lines_dropped_total 0
+# HELP velogb10_requests_rejected_total Requests refused at admission (--max-waiting exceeded).
+# TYPE velogb10_requests_rejected_total counter
+velogb10_requests_rejected_total 0
+# HELP velogb10_streams_cancelled_backlog_total Streams cancelled for exceeding --stream-backlog-events (the client stopped reading).
+# TYPE velogb10_streams_cancelled_backlog_total counter
+velogb10_streams_cancelled_backlog_total 0
+# HELP velogb10_lane_reserve_admits_total Admissions decided by the --lane-reserve policy (EXL3; head-authoritative at TP>=2 since LANERES3: the head ships each admit's scoping, every rank picks the same lane), by rule: own = the waiting request's prompt-end snapshot sat in a free lane (admitted first, into that lane); unreserved = a free lane no reservation protects; forced = the queue head out-waited --lane-reserve-patience and took a reserved lane (rate-limited by --lane-reserve-swap). All zero when --lane-reserve is off (default).
+# TYPE velogb10_lane_reserve_admits_total counter
+velogb10_lane_reserve_admits_total{rule="own"} 0
+velogb10_lane_reserve_admits_total{rule="unreserved"} 0
+velogb10_lane_reserve_admits_total{rule="forced"} 0
+velogb10_lane_reserve_tp_requeued_total 0
+# HELP velogb10_lane_reserve_waiting Requests waiting while the --lane-reserve policy holds every free lane reserved for their conversations (0 when the policy is off or nothing waits).
+# TYPE velogb10_lane_reserve_waiting gauge
+velogb10_lane_reserve_waiting 0
+# HELP velogb10_prefix_pool Prefix pool: prompt states kept in memory across lanes (--prefix-pool-gb). cap/bytes/entries = now; captures = lane states copied in (capture_us_total = their in-round copy time); skips = already held or too short; refused = over the cap, under the memory floor, or a failed copy (any rank); hits = prompts resumed from an entry (hit_tokens = prompt tokens not read again; restore_us_total = the copy time); misses = no lane snapshot and no entry deeper than the lane's own checkpoint
+velogb10_prefix_pool_cap_bytes 34359738368
+velogb10_prefix_pool_bytes 0
+velogb10_prefix_pool_entries 0
+velogb10_prefix_pool_captures_total 0
+velogb10_prefix_pool_capture_us_total 0
+velogb10_prefix_pool_skips_total 2
+velogb10_prefix_pool_refused_total 17
+velogb10_prefix_pool_evictions_total 0
+velogb10_prefix_pool_emergency_frees_total 0
+velogb10_prefix_pool_hits_total 0
+velogb10_prefix_pool_hit_tokens_total 0
+velogb10_prefix_pool_restore_us_total 0
+velogb10_prefix_pool_misses_total 0
+# HELP velogb10_turn TURNRESUME (--turn-resume / --next-turn-prefill): mode_* 0 off, 1 on, 2 asked for but fell back (one boot line says why); state_bytes = device memory of the kept next-turn states; hints = rendered next-turn prefixes the server posted after a reply (dropped = queue overflow, nolane = no idle lane holds that conversation any more, mismatch = the rendering does not start with the lane's prompt); bg_* = background prefill passes (aborted = a request arrived and the pass yielded after its current chunk; wait_us = how long such a request waited for that chunk); hits = admissions resumed from a kept state (hit_tokens = rows the request did not prefill because of it); misses by reason (diverged = the same conversation sent something else than the kept reply: an edit, a branch, a client that renders differently; other_conversation = another conversation took the lane); followups = admissions that resumed any cached prefix, followup_prefilled_tokens = what they still had to prefill
+# TYPE velogb10_turn_hits_total counter
+velogb10_turn_mode_resume 0
+velogb10_turn_mode_next_turn_prefill 0
+velogb10_turn_state_bytes 0
+velogb10_turn_state_lanes 0
+velogb10_turn_hints_posted_total 0
+velogb10_turn_hints_dropped_total 0
+velogb10_turn_hints_nolane_total 0
+velogb10_turn_hints_mismatch_total 0
+velogb10_turn_bg_passes_total 0
+velogb10_turn_bg_aborted_total 0
+velogb10_turn_bg_failed_total 0
+velogb10_turn_bg_tokens_total 0
+velogb10_turn_bg_chunks_total 0
+velogb10_turn_bg_us_total 0
+velogb10_turn_bg_waits_total 0
+velogb10_turn_bg_wait_us_total 0
+velogb10_turn_bg_wait_max_us 0
+velogb10_turn_hits_total 0
+velogb10_turn_hit_tokens_total 0
+velogb10_turn_misses_total{reason="none"} 0
+velogb10_turn_misses_total{reason="diverged"} 0
+velogb10_turn_misses_total{reason="not_deeper"} 0
+velogb10_turn_misses_total{reason="other_conversation"} 0
+velogb10_turn_followups_total 0
+velogb10_turn_followup_prefilled_tokens_total 0
+# HELP velogb10_kv_spill SSD spill tier for evicted lane snapshots (--kv-spill)
+velogb10_kv_spill_writes_total 0
+# HELP velogb10_prefill_pack_passes_total Prefill passes run by the packed admission (--prefill-pack); packed = passes carrying 2+ prompts
+velogb10_prefill_pack_passes_total 0
+velogb10_prefill_pack_packed_passes_total 0
+velogb10_prefill_pack_segments_total 0
+velogb10_prefill_pack_rows_total 0
+velogb10_prefill_pack_prompts_total 0
+velogb10_prefill_pack_holds_total 0
+velogb10_prefill_pack_skipped_total{reason="tp"} 0
+velogb10_prefill_pack_skipped_total{reason="df2"} 0
+velogb10_prefill_pack_skipped_total{reason="lane_reserve"} 0
+velogb10_prefill_pack_skipped_total{reason="wp16_xcheck"} 0
+velogb10_prefill_pack_skipped_total{reason="model"} 0
+velogb10_prefill_pack_skipped_total{reason="error"} 0
+# HELP velogb10_prefill_interleave_steps_total Decode steps run between prefill chunks of joining prompts (--prefill-interleave)
+velogb10_prefill_interleave_steps_total 7
+velogb10_prefill_interleave_points_total 7
+velogb10_kv_spill_hits_total 0
+velogb10_kv_spill_misses_recompute_total 0
+velogb10_kv_spill_durability_waits_total 0
+velogb10_kv_spill_durability_joins_total 0
+velogb10_kv_spill_durability_wait_us_total 0
+velogb10_kv_spill_truncated_restores_total 0
+velogb10_kv_spill_capture_peer_drop_total 0
+velogb10_kv_spill_restore_peer_miss_total 0
+velogb10_kv_spill_bytes 0
+velogb10_kv_spill_tokens_recompute_saved_total 0
+# HELP velogb10_kv_vmm_mode what backs the EXL3 position planes: 0 = the standard per-lane allocation, 1 = --kv-pool full, 2 = --kv-pool lazy
+velogb10_kv_vmm_mode 0
+# HELP velogb10_kv_vmm_fallback an asked-for --kv-pool that does not run here: 1 with the reason (tp = a TP rank, model = the model is not served by pool-backed planes)
+velogb10_kv_vmm_fallback{reason="tp"} 0
+velogb10_kv_vmm_fallback{reason="model"} 0
+# HELP velogb10_kv_vmm_bytes the shared KV pool: pool = physical pages, mapped = pages under lane rows now, reserved = address space
+velogb10_kv_vmm_pool_bytes 0
+velogb10_kv_vmm_mapped_bytes 0
+velogb10_kv_vmm_reserved_bytes 0
+# HELP velogb10_kv_vmm_events_total pool full: idle lanes evicted, requests ended finish=length (the pool could not grow them), prompts that waited for room
+velogb10_kv_vmm_evictions_total 0
+velogb10_kv_vmm_length_ends_total 0
+velogb10_kv_vmm_waits_total 0
+# HELP velogb10_vision_cache vision-tower embed cache (--vision-embed-cache-mb): bytes = merged embeddings held now; hits = images served from the cache (the tower never ran for them); misses = images that ran the tower and were inserted; evictions = images shifted out by the LRU cap
+velogb10_vision_cache_bytes 0
+velogb10_vision_cache_hits_total 0
+velogb10_vision_cache_misses_total 0
+velogb10_vision_cache_evictions_total 0
+# HELP velogb10_spec_draft_tokens_total Speculative draft tokens proposed (MTP / DFlash2 / DFlash).
+# TYPE velogb10_spec_draft_tokens_total counter
+velogb10_spec_draft_tokens_total 16818
+# HELP velogb10_spec_accepted_tokens_total Speculative draft tokens accepted by the verify.
+# TYPE velogb10_spec_accepted_tokens_total counter
+velogb10_spec_accepted_tokens_total 10912
+# HELP velogb10_spec_rounds_total Speculative rounds (verify forwards).
+# TYPE velogb10_spec_rounds_total counter
+velogb10_spec_rounds_total 4017
+# HELP velogb10_spec_emitted_tokens_total Tokens emitted by speculative rounds (accepted + 1 per round).
+# TYPE velogb10_spec_emitted_tokens_total counter
+velogb10_spec_emitted_tokens_total 14929
+# HELP velogb10_spec_mtp_off_events_total MTP off EVENTS, not requests (one request can go off several times; re-offs after failed probes count; flushed at request end with [mtp-stats]).
+# TYPE velogb10_spec_mtp_off_events_total counter
+velogb10_spec_mtp_off_events_total 0
+# HELP velogb10_spec_mtp_reprobes_total Re-probe windows the engine opened after an MTP off (speculation re-armed to test the workload again).
+# TYPE velogb10_spec_mtp_reprobes_total counter
+velogb10_spec_mtp_reprobes_total 0
+# HELP velogb10_spec_mtp_reprobe_ok_total Re-probe windows that ended with speculation back on.
+# TYPE velogb10_spec_mtp_reprobe_ok_total counter
+velogb10_spec_mtp_reprobe_ok_total 0
+# HELP exl3_df2_engaged 1 if the EXL3 server booted with the DFlash2 chain engaged (0 = pack MTP).
+# TYPE exl3_df2_engaged gauge
+exl3_df2_engaged 0
+# HELP exl3_df2_rounds_total Lone-lane speculative rounds served by the DFlash2 chain.
+# TYPE exl3_df2_rounds_total counter
+exl3_df2_rounds_total 0
+# HELP exl3_df2_tokens_accepted_total Draft tokens the EXL3 verify accepted from the DFlash2 chain.
+# TYPE exl3_df2_tokens_accepted_total counter
+exl3_df2_tokens_accepted_total 0
+# HELP exl3_df2_shipped_drafts_total Sampled DF2 rounds whose draft was head-authoritative under TP (head: frames sent per node; node: frames adopted) — ISSUES 117.
+# TYPE exl3_df2_shipped_drafts_total counter
+exl3_df2_shipped_drafts_total 0
+# HELP exl3_df2_fallback_mtp_total Rounds that used the pack-MTP chain although DF2 was engaged (stale DF2 ring for the lane).
+# TYPE exl3_df2_fallback_mtp_total counter
+exl3_df2_fallback_mtp_total 0
+# HELP exl3_df2_reanchor_total Solo fallback rounds that rewound the DF2 ring to a lane behind the frontier (prefix-cached follow-up request).
+# TYPE exl3_df2_reanchor_total counter
+exl3_df2_reanchor_total 0
+# HELP exl3_df2_dds_bypass_total Lone-lane rounds kept on the DDS adaptive chain. Structural 0 since Fix1 (2026-10-16): an armed, ring-fresh DF2 chain preempts the adaptive branch; kept for continuity.
+# TYPE exl3_df2_dds_bypass_total counter
+exl3_df2_dds_bypass_total 0
+# HELP velogb10_copy_span_state --copy-span on this boot: 0 = not asked, 1 = on, 2 = asked but off (a TP world size the arm is not wired for), 3 = asked but off (a pack whose server has no copy arm: DeepSeek V4 / Naive bundles), 4 = asked but off (speculation off).
+# TYPE velogb10_copy_span_state gauge
+velogb10_copy_span_state 1
+# HELP velogb10_copy_span_tp_world The TP world --copy-span resolved for (1 = one box).
+# TYPE velogb10_copy_span_tp_world gauge
+velogb10_copy_span_tp_world 2
+# HELP velogb10_copy_span_tp_agreed_total Copy rounds whose copied ids and width every TP rank agreed on before the round launched (0 on one box).
+# TYPE velogb10_copy_span_tp_agreed_total counter
+velogb10_copy_span_tp_agreed_total 0
+# HELP velogb10_copy_span_min_n Resolved --copy-span-min-n (0 when the arm is off).
+# TYPE velogb10_copy_span_min_n gauge
+velogb10_copy_span_min_n 16
+# HELP velogb10_copy_span_max_w Resolved --copy-span-max-w (0 when the arm is off).
+# TYPE velogb10_copy_span_max_w gauge
+velogb10_copy_span_max_w 15
+# HELP velogb10_copy_span_fallback_total Boots that were asked for --copy-span on and run it off (never a refusal), by reason.
+# TYPE velogb10_copy_span_fallback_total counter
+velogb10_copy_span_fallback_total{reason="tp"} 0
+velogb10_copy_span_fallback_total{reason="family"} 0
+velogb10_copy_span_fallback_total{reason="no_speculation"} 0
+# HELP velogb10_copy_span_rounds_total Speculative rounds whose drafts were copied from the context (no draft pass). Also counted in velogb10_spec_rounds_total.
+# TYPE velogb10_copy_span_rounds_total counter
+velogb10_copy_span_rounds_total 0
+# HELP velogb10_copy_span_offered_tokens_total Copied tokens offered to the verify by copy rounds.
+# TYPE velogb10_copy_span_offered_tokens_total counter
+velogb10_copy_span_offered_tokens_total 0
+# HELP velogb10_copy_span_accepted_tokens_total Copied tokens the verify accepted.
+# TYPE velogb10_copy_span_accepted_tokens_total counter
+velogb10_copy_span_accepted_tokens_total 0
+# HELP velogb10_copy_span_emitted_tokens_total Tokens emitted by copy rounds (accepted + 1 per round).
+# TYPE velogb10_copy_span_emitted_tokens_total counter
+velogb10_copy_span_emitted_tokens_total 0
+# HELP velogb10_copy_span_zero_accept_rounds_total Copy rounds whose first copied token was rejected.
+# TYPE velogb10_copy_span_zero_accept_rounds_total counter
+velogb10_copy_span_zero_accept_rounds_total 0
+# HELP velogb10_copy_span_round_seconds_total Wall time of the copy rounds (prime + verify + re-prime; host side included).
+# TYPE velogb10_copy_span_round_seconds_total counter
+velogb10_copy_span_round_seconds_total 0.000000
+# HELP velogb10_copy_span_host_seconds_total Host time of the proposer (index upkeep + proposals) on the scheduler thread.
+# TYPE velogb10_copy_span_host_seconds_total counter
+velogb10_copy_span_host_seconds_total 0.003904
+# HELP velogb10_copy_span_proposals_total Copy proposals made, by source (search = a fresh context match >= min_n; cursor = continuing a live copy).
+# TYPE velogb10_copy_span_proposals_total counter
+velogb10_copy_span_proposals_total{source="search"} 0
+velogb10_copy_span_proposals_total{source="cursor"} 0
+# HELP velogb10_copy_span_misses_total Searches that made no proposal, by reason (no_match = no earlier occurrence; below_min = a match shorter than min_n).
+# TYPE velogb10_copy_span_misses_total counter
+velogb10_copy_span_misses_total{reason="no_match"} 22
+velogb10_copy_span_misses_total{reason="below_min"} 3
+# HELP velogb10_copy_span_copy_ends_total How copies ended (mismatch = the model wrote something else; end_of_context; short_emit = the request ended; unused = a round of another kind ran in between).
+# TYPE velogb10_copy_span_copy_ends_total counter
+velogb10_copy_span_copy_ends_total{reason="mismatch"} 0
+velogb10_copy_span_copy_ends_total{reason="end_of_context"} 0
+velogb10_copy_span_copy_ends_total{reason="short_emit"} 0
+velogb10_copy_span_copy_ends_total{reason="unused"} 0
+# HELP velogb10_copy_span_yield_gate --copy-span-yield-gate as armed on this boot (1 = on; 0 = off or the arm is off).
+# TYPE velogb10_copy_span_yield_gate gauge
+velogb10_copy_span_yield_gate 0
+# HELP velogb10_copy_span_yield_gate_denied_total Copy starts (a context match >= min_n) the yield gate held back because copies on that request were not paying against its neural rounds; the neural drafter served those rounds.
+# TYPE velogb10_copy_span_yield_gate_denied_total counter
+velogb10_copy_span_yield_gate_denied_total 0
+# HELP velogb10_copy_span_yield_gate_probes_total Copy starts the yield gate would have held back but let through as a probe (every 16th in a row).
+# TYPE velogb10_copy_span_yield_gate_probes_total counter
+velogb10_copy_span_yield_gate_probes_total 0
+# HELP velogb10_copy_span_start_w Resolved --copy-span-start-w (the start ramp: a copy's first round proposes at most this many tokens, doubling per continued round; 0 when the arm is off).
+# TYPE velogb10_copy_span_start_w gauge
+velogb10_copy_span_start_w 4
+# HELP velogb10_copy_span_narrow_proposals_total Copy proposals the start ramp held below the round's width cap, by source (search = a copy's first round; cursor = a later round still ramping up).
+# TYPE velogb10_copy_span_narrow_proposals_total counter
+velogb10_copy_span_narrow_proposals_total{source="search"} 0
+velogb10_copy_span_narrow_proposals_total{source="cursor"} 0
+# HELP velogb10_copy_span_trunk 1 = the copy arm on this boot is the trunk server's (NVFP4/bf16 packs: DFlash2 chain or MTP head rounds), 0 = the EXL3 server's (or not resolved).
+# TYPE velogb10_copy_span_trunk gauge
+velogb10_copy_span_trunk 0
+# HELP velogb10_copy_span_skipped_rounds_total Trunk server with the copy arm on: decode steps that could not take a copy round, by reason (concurrent = 2+ requests batched; schema = JSON-schema request; source = a drafter without copy wiring; not_primed = the lane's drafter state is not live; spec_off = speculation off for the step; tp_disagree = TP ranks proposed different copy rounds, all ran the drafter round). The step ran as without the flag.
+# TYPE velogb10_copy_span_skipped_rounds_total counter
+# HELP velogb10_copy_span_bare_rounds_total Trunk server: copy rounds served to a lone request whose drafter state is not live (it decoded batched or plain steps before), replacing plain decode steps. Also in velogb10_copy_span_rounds_total.
+# TYPE velogb10_copy_span_bare_rounds_total counter
+velogb10_copy_span_bare_rounds_total 0
+velogb10_copy_span_skipped_rounds_total{reason="concurrent"} 0
+velogb10_copy_span_skipped_rounds_total{reason="schema"} 0
+velogb10_copy_span_skipped_rounds_total{reason="source"} 0
+velogb10_copy_span_skipped_rounds_total{reason="not_primed"} 0
+velogb10_copy_span_skipped_rounds_total{reason="spec_off"} 0
+velogb10_copy_span_skipped_rounds_total{reason="tp_disagree"} 0
+# HELP velogb10_copy_span_prefill_state --copy-span-prefill on this boot: 0 = not asked, 1 = on, 2 = asked but off (a TP world other than 2 or 4), 3 = asked but off (--copy-span not armed), 4 = asked but off (DFlash2 chain armed).
+# TYPE velogb10_copy_span_prefill_state gauge
+velogb10_copy_span_prefill_state 0
+# HELP velogb10_copy_span_prefill_steps_total Copied stretches verified by one chunked prefill (the prompt-reading path) instead of copy rounds. Also counted in the speculative-round totals.
+# TYPE velogb10_copy_span_prefill_steps_total counter
+velogb10_copy_span_prefill_steps_total 0
+# HELP velogb10_copy_span_prefill_offered_tokens_total Copied tokens offered to prefill-width verifies.
+# TYPE velogb10_copy_span_prefill_offered_tokens_total counter
+velogb10_copy_span_prefill_offered_tokens_total 0
+# HELP velogb10_copy_span_prefill_accepted_tokens_total Copied tokens the model's own choices agreed with.
+# TYPE velogb10_copy_span_prefill_accepted_tokens_total counter
+velogb10_copy_span_prefill_accepted_tokens_total 0
+# HELP velogb10_copy_span_prefill_emitted_tokens_total Tokens emitted by prefill-width verifies (accepted + the model's own token).
+# TYPE velogb10_copy_span_prefill_emitted_tokens_total counter
+velogb10_copy_span_prefill_emitted_tokens_total 0
+# HELP velogb10_copy_span_prefill_disagree_steps_total Prefill-width verifies that ended at a row where the model chose another token than the copy.
+# TYPE velogb10_copy_span_prefill_disagree_steps_total counter
+velogb10_copy_span_prefill_disagree_steps_total 0
+# HELP velogb10_copy_span_prefill_rerun_rows_total Rows prefilled a second time after a disagreement (state restored to before the stretch, the agreed rows run again).
+# TYPE velogb10_copy_span_prefill_rerun_rows_total counter
+velogb10_copy_span_prefill_rerun_rows_total 0
+# HELP velogb10_copy_span_prefill_rows_judged_total Stretch rows that went through the lm_head and the sampler (stops at the first disagreeing group of 16).
+# TYPE velogb10_copy_span_prefill_rows_judged_total counter
+velogb10_copy_span_prefill_rows_judged_total 0
+# HELP velogb10_copy_span_prefill_seconds_total Wall time of the prefill-width verifies (chunk, heads, re-run, host side).
+# TYPE velogb10_copy_span_prefill_seconds_total counter
+velogb10_copy_span_prefill_seconds_total 0.000000
+# HELP velogb10_copy_span_prefill_tp_lockstep_total TP only: stretch lockstep points passed (before the chunk, before the re-run, after it: three per stretch; a rank difference aborts the link instead).
+# TYPE velogb10_copy_span_prefill_tp_lockstep_total counter
+velogb10_copy_span_prefill_tp_lockstep_total 0
+# HELP velogb10_copy_span_prefill_fallback_total Asked for but not taken, by reason: boot reasons (tp, copy_span_off, df2: the flag runs off for the boot) and per-step reasons (an established copy whose request or moment cannot take it: the copy round served it).
+# TYPE velogb10_copy_span_prefill_fallback_total counter
+velogb10_copy_span_prefill_fallback_total{reason="tp"} 0
+velogb10_copy_span_prefill_fallback_total{reason="copy_span_off"} 0
+velogb10_copy_span_prefill_fallback_total{reason="df2"} 0
+velogb10_copy_span_prefill_fallback_total{reason="penalty"} 0
+velogb10_copy_span_prefill_fallback_total{reason="logprobs"} 0
+velogb10_copy_span_prefill_fallback_total{reason="image"} 0
+velogb10_copy_span_prefill_fallback_total{reason="prefill_interleave"} 0
+velogb10_copy_span_prefill_fallback_total{reason="short"} 0
+velogb10_copy_span_prefill_fallback_total{reason="no_tap"} 0
+velogb10_copy_span_prefill_fallback_total{reason="no_scratch"} 0
+velogb10_copy_span_prefill_fallback_total{reason="young_copy"} 0
+velogb10_copy_span_prefill_fallback_total{reason="priced_out"} 0
+# HELP velogb10_copy_span_prefill_price_rule --copy-span-prefill-price: 1 = a stretch is taken only when priced to beat the copy rounds it replaces, 0 = every established copy (the gated rule).
+# TYPE velogb10_copy_span_prefill_price_rule gauge
+velogb10_copy_span_prefill_price_rule 1
+# HELP velogb10_copy_span_prefill_price_copy_round_ms Mean time of a fully accepted copy round (the priced rule's copy cost).
+# TYPE velogb10_copy_span_prefill_price_copy_round_ms gauge
+velogb10_copy_span_prefill_price_copy_round_ms 0.000
+# HELP velogb10_copy_span_prefill_price_copy_round_tokens Tokens a full copy round delivers (--copy-span-max-w + 1).
+# TYPE velogb10_copy_span_prefill_price_copy_round_tokens gauge
+velogb10_copy_span_prefill_price_copy_round_tokens 0
+# HELP velogb10_copy_span_prefill_price_stretch_ms Mean time of a stretch per schedule rung (re-runs included).
+# TYPE velogb10_copy_span_prefill_price_stretch_ms gauge
+velogb10_copy_span_prefill_price_stretch_ms{rung="0"} 0.000
+velogb10_copy_span_prefill_price_stretch_ms{rung="1"} 0.000
+velogb10_copy_span_prefill_price_stretch_ms{rung="2"} 0.000
+velogb10_copy_span_prefill_price_stretch_ms{rung="3"} 0.000
+# HELP velogb10_copy_span_lanes_state --copy-span-lanes on this boot: 0 = not asked, 1 = on, 2 = asked but off (--copy-span not armed), 3 = asked but off (--lane-order fcfs), 4 = asked but off (--max-batch 1), 5 = asked but off (a server without busy-step copy work: NVFP4/bf16 trunk, DeepSeek V4, Naive).
+# TYPE velogb10_copy_span_lanes_state gauge
+velogb10_copy_span_lanes_state 0
+# HELP velogb10_copy_span_lanes_priced --copy-span-lanes-price as armed (1 = on).
+# TYPE velogb10_copy_span_lanes_priced gauge
+velogb10_copy_span_lanes_priced 1
+# HELP velogb10_copy_span_lanes_steps_total Steps with two or more busy requests in which at least one request ran copy work.
+# TYPE velogb10_copy_span_lanes_steps_total counter
+velogb10_copy_span_lanes_steps_total 0
+# HELP velogb10_copy_span_lanes_work_total Copy work run by one request while other requests were busy, by kind (round = a copy round, stretch = a --copy-span-prefill stretch, other = the request was taken but its lone path ran a control round / plain step / neural round instead). Also counted in velogb10_copy_span_rounds_total / velogb10_copy_span_prefill_steps_total.
+# TYPE velogb10_copy_span_lanes_work_total counter
+velogb10_copy_span_lanes_work_total{kind="round"} 0
+velogb10_copy_span_lanes_work_total{kind="stretch"} 0
+velogb10_copy_span_lanes_work_total{kind="other"} 0
+# HELP velogb10_copy_span_lanes_emitted_tokens_total Tokens emitted by that copy work.
+# TYPE velogb10_copy_span_lanes_emitted_tokens_total counter
+velogb10_copy_span_lanes_emitted_tokens_total 0
+# HELP velogb10_copy_span_lanes_probes_total Copy work taken with nothing measured to price it yet (it measures the costs).
+# TYPE velogb10_copy_span_lanes_probes_total counter
+velogb10_copy_span_lanes_probes_total 0
+# HELP velogb10_copy_span_lanes_skip_total Busy requests kept in the step's arms (per request per step), by reason: no_copy = nothing to copy; priced_out = copy work that would not beat the batch's rate; spec_off = the request does not speculate; clamped = its round depth is 0.
+# TYPE velogb10_copy_span_lanes_skip_total counter
+velogb10_copy_span_lanes_skip_total{reason="no_copy"} 0
+velogb10_copy_span_lanes_skip_total{reason="priced_out"} 0
+velogb10_copy_span_lanes_skip_total{reason="spec_off"} 0
+velogb10_copy_span_lanes_skip_total{reason="clamped"} 0
+# HELP velogb10_copy_span_lanes_stretch_priced_out_total Stretches the lone rule picked in a busy step but the batch price held back (a copy round served instead).
+# TYPE velogb10_copy_span_lanes_stretch_priced_out_total counter
+velogb10_copy_span_lanes_stretch_priced_out_total 0
+# HELP velogb10_copy_span_lanes_fallback_total Boots asked for --copy-span-lanes on that run it off (never a refusal), by reason.
+# TYPE velogb10_copy_span_lanes_fallback_total counter
+velogb10_copy_span_lanes_fallback_total{reason="copy_span_off"} 0
+velogb10_copy_span_lanes_fallback_total{reason="lane_order_fcfs"} 0
+velogb10_copy_span_lanes_fallback_total{reason="max_batch_1"} 0
+velogb10_copy_span_lanes_fallback_total{reason="server"} 0
+# HELP velogb10_copy_span_lanes_batch_tok_s The batch rate the last busy step priced against (tokens/s over all busy requests).
+# TYPE velogb10_copy_span_lanes_batch_tok_s gauge
+velogb10_copy_span_lanes_batch_tok_s 0.0
+# HELP velogb10_copy_span_lanes_copy_round_ms Measured copy-round time by width (chain = up to the chain verify's drafts, wide = the wide copy verify); 0 = not measured.
+# TYPE velogb10_copy_span_lanes_copy_round_ms gauge
+velogb10_copy_span_lanes_copy_round_ms{width="chain"} 0.000
+velogb10_copy_span_lanes_copy_round_ms{width="wide"} 0.000
+# HELP velogb10_copy_span_lanes_cursor_accept Accept fraction of copy rounds that continued a running copy (the prior until measured).
+# TYPE velogb10_copy_span_lanes_cursor_accept gauge
+velogb10_copy_span_lanes_cursor_accept 0.0000
+# HELP velogb10_copy_span_lanes_work_tok_s The server's measured copy-work rate (copy rounds and stretches, tokens/s; decayed sums).
+# TYPE velogb10_copy_span_lanes_work_tok_s gauge
+velogb10_copy_span_lanes_work_tok_s 0.0
+# HELP velogb10_exl3_dense_resident_state --exl3-dense-resident on this boot: 0 = off, 1 = on.
+# TYPE velogb10_exl3_dense_resident_state gauge
+velogb10_exl3_dense_resident_state 1
+# HELP velogb10_exl3_dense_resident_matrices Dense trellis matrices kept decoded (fp16) on the device.
+# TYPE velogb10_exl3_dense_resident_matrices gauge
+velogb10_exl3_dense_resident_matrices 0
+# HELP velogb10_exl3_dense_resident_bytes Device memory of the kept fp16 dense matrices.
+# TYPE velogb10_exl3_dense_resident_bytes gauge
+velogb10_exl3_dense_resident_bytes 0
+# HELP velogb10_exl3_dense_resident_hits_total Prefill-class dense GEMMs served from a kept matrix (the per-pass decode skipped).
+# TYPE velogb10_exl3_dense_resident_hits_total counter
+velogb10_exl3_dense_resident_hits_total 0
+# HELP velogb10_exl3_dense_resident_fallback_total Prefill-class dense GEMMs that decoded per pass although the flag is on, by reason (memory = the reserve would be crossed, alloc = the allocation failed, capture = inside a graph capture).
+# TYPE velogb10_exl3_dense_resident_fallback_total counter
+velogb10_exl3_dense_resident_fallback_total{reason="memory"} 26327
+velogb10_exl3_dense_resident_fallback_total{reason="alloc"} 0
+velogb10_exl3_dense_resident_fallback_total{reason="capture"} 0
+# HELP velogb10_resolved_default The value each family/TP-scoped default resolved to on this boot (source auto = resolved by the server, set = given explicitly). kind=mode
+# TYPE velogb10_resolved_default gauge
+velogb10_resolved_default{option="copy-span",value="on",source="auto"} 1
+velogb10_resolved_default{option="copy-span-max-w",value="15",source="auto"} 1
+velogb10_resolved_default{option="exl3-dense-resident",value="on",source="auto"} 1
+velogb10_resolved_default{option="spec-arm-meter",value="v2",source="auto"} 1
+# HELP velogb10_exl3_mid_gemm_state --exl3-mid-gemm on this boot: 0 = off, 1 = on.
+# TYPE velogb10_exl3_mid_gemm_state gauge
+velogb10_exl3_mid_gemm_state 0
+# HELP velogb10_exl3_mid_gemm_chains_total Dense chains of 17..64 rows served by the packed-weight mid body.
+# TYPE velogb10_exl3_mid_gemm_chains_total counter
+velogb10_exl3_mid_gemm_chains_total 0
+# HELP velogb10_exl3_mid_gemm_rows_total Rows of those chains.
+# TYPE velogb10_exl3_mid_gemm_rows_total counter
+velogb10_exl3_mid_gemm_rows_total 0
+# HELP velogb10_lane_wide_exact_state --lane-wide-exact on this boot: 0 = off, 1 = on.
+# TYPE velogb10_lane_wide_exact_state gauge
+velogb10_lane_wide_exact_state 0
+# HELP velogb10_lane_wide_exact_passes_total Wide verify passes whose small projections ran the pinned per-shape cuBLASLt algos (row-independent).
+# TYPE velogb10_lane_wide_exact_passes_total counter
+velogb10_lane_wide_exact_passes_total 0
+# HELP velogb10_exl3_sel_tc_state --exl3-sel-tc on this boot: 0 = off, 1 = on.
+# TYPE velogb10_exl3_sel_tc_state gauge
+velogb10_exl3_sel_tc_state 0
+# HELP velogb10_exl3_sel_tc_calls_total Prefill sparse-gather launches served by the tensor-core kernel (one per attention layer per chunk).
+# TYPE velogb10_exl3_sel_tc_calls_total counter
+velogb10_exl3_sel_tc_calls_total 0
+# HELP velogb10_exl3_sel_tc8_calls_total Of those, the launches served by xq_attn_sel_tcu8 (6 query heads per key head: Flash-Next at TP=4, 8 prompt tokens per block).
+# TYPE velogb10_exl3_sel_tc8_calls_total counter
+velogb10_exl3_sel_tc8_calls_total 0
+# HELP velogb10_exl3_sel_tc_rows_total Prompt rows (summed over layers) whose sparse gather ran on the tensor cores.
+# TYPE velogb10_exl3_sel_tc_rows_total counter
+velogb10_exl3_sel_tc_rows_total 0
+# HELP velogb10_exl3_sel_tc_fallback 1 = --exl3-sel-tc on was asked but this boot cannot serve it (KV cache not 8-bit or a head shape it does not take; the boot line says why): today's gather runs.
+# TYPE velogb10_exl3_sel_tc_fallback gauge
+velogb10_exl3_sel_tc_fallback 0
+# HELP velogb10_exl3_sel_tc_fallback_calls_total Prefill gather launches that ran today's kernel although --exl3-sel-tc on was asked.
+# TYPE velogb10_exl3_sel_tc_fallback_calls_total counter
+velogb10_exl3_sel_tc_fallback_calls_total 0
+# HELP velogb10_exl3_dense_pf_tc_qsa_state --exl3-dense-pf-tc-qsa on this boot: 0 = off, 1 = on.
+# TYPE velogb10_exl3_dense_pf_tc_qsa_state gauge
+velogb10_exl3_dense_pf_tc_qsa_state 0
+# HELP velogb10_exl3_dense_pf_tc_qsa_rows_total Dense prefill rows (summed over attention layers, sparse-attention packs) served by the tensor-core dense kernels.
+# TYPE velogb10_exl3_dense_pf_tc_qsa_rows_total counter
+velogb10_exl3_dense_pf_tc_qsa_rows_total 0
+# HELP velogb10_lane_wide_state --lane-wide-verify on this boot: 0 = not asked, 1 = on (policy), 2 = always, 3 = asked but off (TP), 4 = off (no MTP head), 5 = off (pack not wired), 6 = off (DFlash2 chain).
+# TYPE velogb10_lane_wide_state gauge
+velogb10_lane_wide_state 0
+# HELP velogb10_lane_wide_rounds_total Wide verify rounds (one prefill-class pass over several requests' speculative rows).
+# TYPE velogb10_lane_wide_rounds_total counter
+velogb10_lane_wide_rounds_total 0
+# HELP velogb10_lane_wide_lane_rounds_total Request rounds served inside wide rounds.
+# TYPE velogb10_lane_wide_lane_rounds_total counter
+velogb10_lane_wide_lane_rounds_total 0
+# HELP velogb10_lane_wide_rows_total Rows verified by wide rounds (bonus tokens + drafts).
+# TYPE velogb10_lane_wide_rows_total counter
+velogb10_lane_wide_rows_total 0
+# HELP velogb10_lane_wide_tokens_total Tokens emitted by wide rounds.
+# TYPE velogb10_lane_wide_tokens_total counter
+velogb10_lane_wide_tokens_total 0
+# HELP velogb10_lane_wide_accepted_total Drafts accepted in wide rounds.
+# TYPE velogb10_lane_wide_accepted_total counter
+velogb10_lane_wide_accepted_total 0
+# HELP velogb10_lane_wide_drafted_total Drafts judged in wide rounds.
+# TYPE velogb10_lane_wide_drafted_total counter
+velogb10_lane_wide_drafted_total 0
+# HELP velogb10_lane_wide_seconds_total Wall time of wide rounds (drafts, pass, judge, commit, re-prime).
+# TYPE velogb10_lane_wide_seconds_total counter
+velogb10_lane_wide_seconds_total 0.000000
+# HELP velogb10_lane_wide_phase_seconds_total Wide round wall time by phase.
+# TYPE velogb10_lane_wide_phase_seconds_total counter
+velogb10_lane_wide_phase_seconds_total{phase="draft"} 0.000000
+velogb10_lane_wide_phase_seconds_total{phase="trunk"} 0.000000
+velogb10_lane_wide_phase_seconds_total{phase="judge"} 0.000000
+velogb10_lane_wide_phase_seconds_total{phase="commit"} 0.000000
+velogb10_lane_wide_phase_seconds_total{phase="reprime"} 0.000000
+# HELP velogb10_lane_wide_fallback_total Requests kept out of a wide round (or steps that ran today's path though the wide arm was chosen), by reason.
+# TYPE velogb10_lane_wide_fallback_total counter
+velogb10_lane_wide_fallback_total{reason="penalty"} 0
+velogb10_lane_wide_fallback_total{reason="logprobs"} 0
+velogb10_lane_wide_fallback_total{reason="image"} 0
+velogb10_lane_wide_fallback_total{reason="sparse_regime"} 0
+velogb10_lane_wide_fallback_total{reason="control"} 0
+velogb10_lane_wide_fallback_total{reason="no_mtp"} 0
+velogb10_lane_wide_fallback_total{reason="depth0"} 0
+velogb10_lane_wide_fallback_total{reason="prefill_interleave"} 0
+velogb10_lane_wide_fallback_total{reason="too_few_lanes"} 0
+velogb10_lane_wide_fallback_total{reason="rows_cap"} 0
+velogb10_lane_wide_fallback_total{reason="copy_stretch"} 0
+# HELP velogb10_lane_wide_policy_steps_total Scheduler steps with two or more eligible requests, by the policy's choice (other = today's own choice of arm, shared = the shared plain step forced, wide; probe_* = the measurement windows).
+# TYPE velogb10_lane_wide_policy_steps_total counter
+velogb10_lane_wide_policy_steps_total{arm="other"} 0
+velogb10_lane_wide_policy_steps_total{arm="probe_other"} 0
+velogb10_lane_wide_policy_steps_total{arm="wide"} 0
+velogb10_lane_wide_policy_steps_total{arm="probe_wide"} 0
+velogb10_lane_wide_policy_steps_total{arm="shared"} 0
+velogb10_lane_wide_policy_steps_total{arm="probe_shared"} 0
+# HELP velogb10_lane_wide_measured_tok_s The policy's latest measured aggregate tokens/s per arm (other = today's arms).
+# TYPE velogb10_lane_wide_measured_tok_s gauge
+velogb10_lane_wide_measured_tok_s{arm="other"} 0.0
+velogb10_lane_wide_measured_tok_s{arm="wide"} 0.0
+velogb10_lane_wide_measured_tok_s{arm="shared"} 0.0
+# HELP velogb10_copy_span_record_state --copy-span-record on this boot: 0 = not asked, 1 = on, 2 = asked but off (--copy-span not armed).
+# TYPE velogb10_copy_span_record_state gauge
+velogb10_copy_span_record_state 0
+# HELP velogb10_copy_span_record_read_only --copy-span-record-read-only (1 = the record is read, never added to).
+# TYPE velogb10_copy_span_record_read_only gauge
+velogb10_copy_span_record_read_only 0
+# HELP velogb10_copy_span_record_persisting 1 = the record is written to --copy-span-record-dir as it grows.
+# TYPE velogb10_copy_span_record_persisting gauge
+velogb10_copy_span_record_persisting 0
+# HELP velogb10_copy_span_record_ids_held Token ids the record holds (segment marks included). A populated record makes repeated prompts faster than on a fresh server.
+# TYPE velogb10_copy_span_record_ids_held gauge
+velogb10_copy_span_record_ids_held 0
+# HELP velogb10_copy_span_record_memory_bytes Memory the record takes (ids, links, key table).
+# TYPE velogb10_copy_span_record_memory_bytes gauge
+velogb10_copy_span_record_memory_bytes 0
+# HELP velogb10_copy_span_record_disk_bytes Bytes the held ids take in --copy-span-record-dir (0 without a directory).
+# TYPE velogb10_copy_span_record_disk_bytes gauge
+velogb10_copy_span_record_disk_bytes 0
+# HELP velogb10_copy_span_record_cap_bytes --copy-span-record-mib as chunk files (the oldest chunk is dropped past it).
+# TYPE velogb10_copy_span_record_cap_bytes gauge
+velogb10_copy_span_record_cap_bytes 0
+# HELP velogb10_copy_span_record_ids_loaded Ids loaded from --copy-span-record-dir at boot (0 after an empty, or when the TP ranks disagreed).
+# TYPE velogb10_copy_span_record_ids_loaded gauge
+velogb10_copy_span_record_ids_loaded 0
+# HELP velogb10_copy_span_record_ids_added_total Ids this server added to the record (prompts and replies, with their overlaps).
+# TYPE velogb10_copy_span_record_ids_added_total counter
+velogb10_copy_span_record_ids_added_total 0
+# HELP velogb10_copy_span_record_ids_already_held_total Ids of prompts and replies not added because the record held them already (runs of 128 or more).
+# TYPE velogb10_copy_span_record_ids_already_held_total counter
+velogb10_copy_span_record_ids_already_held_total 0
+# HELP velogb10_copy_span_record_lookups_total Record lookups (a request's own context had nothing to copy and a copy could pay, or a probe).
+# TYPE velogb10_copy_span_record_lookups_total counter
+velogb10_copy_span_record_lookups_total 0
+# HELP velogb10_copy_span_record_proposals_total Copies started from the record (a copy's first round; its later rounds are cursor rounds).
+# TYPE velogb10_copy_span_record_proposals_total counter
+velogb10_copy_span_record_proposals_total 0
+# HELP velogb10_copy_span_record_proposed_tokens_total Record-copied tokens offered to the verify, by copies' first rounds only (later rounds: velogb10_copy_span_offered_tokens_total).
+# TYPE velogb10_copy_span_record_proposed_tokens_total counter
+velogb10_copy_span_record_proposed_tokens_total 0
+# HELP velogb10_copy_span_record_accepted_tokens_total Record-copied tokens the verify accepted (every round of a record copy).
+# TYPE velogb10_copy_span_record_accepted_tokens_total counter
+velogb10_copy_span_record_accepted_tokens_total 0
+# HELP velogb10_copy_span_record_priced_out_total Asks the landing rates priced out (a record copy was not expected to beat the request's own drafts).
+# TYPE velogb10_copy_span_record_priced_out_total counter
+velogb10_copy_span_record_priced_out_total 0
+# HELP velogb10_copy_span_record_probes_total Record copies offered as probes although priced out.
+# TYPE velogb10_copy_span_record_probes_total counter
+velogb10_copy_span_record_probes_total 0
+# HELP velogb10_copy_span_record_quiet_total Asks skipped because the request's last record copy landed nothing (it leaves the record alone for 4 rounds).
+# TYPE velogb10_copy_span_record_quiet_total counter
+velogb10_copy_span_record_quiet_total 0
+# HELP velogb10_copy_span_record_probe_every Priced-out asks between probes (32, doubling to 1024 while probes miss).
+# TYPE velogb10_copy_span_record_probe_every gauge
+velogb10_copy_span_record_probe_every 32
+# HELP velogb10_copy_span_record_emptied_total Times the record was emptied (DELETE /v1/copy-record).
+# TYPE velogb10_copy_span_record_emptied_total counter
+velogb10_copy_span_record_emptied_total 0
+# HELP velogb10_copy_span_record_host_seconds_total Host time of the record (adds, lookups) on the scheduler thread.
+# TYPE velogb10_copy_span_record_host_seconds_total counter
+velogb10_copy_span_record_host_seconds_total 0.000000
+# HELP velogb10_copy_span_record_landing_rate Chance that a record-copied id lands when the ids before it did, by match-length band (moving, starts at the priors 0.6 / 0.8 / 0.9).
+# TYPE velogb10_copy_span_record_landing_rate gauge
+velogb10_copy_span_record_landing_rate{band="16_31"} 0.0000
+velogb10_copy_span_record_landing_rate{band="32_63"} 0.0000
+velogb10_copy_span_record_landing_rate{band="64_up"} 0.0000
+# HELP velogb10_copy_span_record_band_proposals_total Record copies started, by match-length band.
+# TYPE velogb10_copy_span_record_band_proposals_total counter
+velogb10_copy_span_record_band_proposals_total{band="16_31"} 0
+velogb10_copy_span_record_band_proposals_total{band="32_63"} 0
+velogb10_copy_span_record_band_proposals_total{band="64_up"} 0
+# HELP velogb10_copy_span_record_band_accepted_tokens_total Record-copied tokens accepted, by match-length band.
+# TYPE velogb10_copy_span_record_band_accepted_tokens_total counter
+velogb10_copy_span_record_band_accepted_tokens_total{band="16_31"} 0
+velogb10_copy_span_record_band_accepted_tokens_total{band="32_63"} 0
+velogb10_copy_span_record_band_accepted_tokens_total{band="64_up"} 0
+# HELP velogb10_copy_span_record_fallback_total Asked for but served with less, by reason (copy_span_off: the record is off; tokenizer_mismatch: the directory belongs to another tokenizer, run empty and unwritten; dir_error / locked / load_error / disk_write / delete_error: persistence reduced, memory unchanged; tp_digest: the TP ranks loaded different records, all started empty).
+# TYPE velogb10_copy_span_record_fallback_total counter
+velogb10_copy_span_record_fallback_total{reason="copy_span_off"} 0
+velogb10_copy_span_record_fallback_total{reason="tokenizer_mismatch"} 0
+velogb10_copy_span_record_fallback_total{reason="dir_error"} 0
+velogb10_copy_span_record_fallback_total{reason="locked"} 0
+velogb10_copy_span_record_fallback_total{reason="load_error"} 0
+velogb10_copy_span_record_fallback_total{reason="disk_write"} 0
+velogb10_copy_span_record_fallback_total{reason="tp_digest"} 0
+velogb10_copy_span_record_fallback_total{reason="delete_error"} 0
+# HELP velogb10_toolcall_rules_info The tool-call parser rules this server serves (value is always 1): pairing = --tool-quote-pairing (how the end of an argument value is found), block = --tool-block-end (how a <tool_call> block ends), unclosed = --tool-unclosed (what a block that never closed does when the model stopped by itself).
+# TYPE velogb10_toolcall_rules_info gauge
+velogb10_toolcall_rules_info{pairing="off",block="after-function",unclosed="drop"} 1
+# HELP velogb10_toolcall_shadow_failed_total Shadow comparisons that panicked (a defect in a parser rule that is not served; the served result was returned unchanged). Expected 0.
+# TYPE velogb10_toolcall_shadow_failed_total counter
+velogb10_toolcall_shadow_failed_total 0
+# HELP velogb10_toolcall_shadow_skipped_total Responses whose shadow comparison was not made or was cut short, by reason: size (text over 512 KiB), blocks (more than 64 <tool_call> blocks), time (the comparison's 100 ms wall-clock budget was spent between two rules). The served result is unaffected. The default comparison reads two cheap rules (quote pairing and the block rule); the cost model is read only under --tool-shadow-cost on, and has its own work budget (see cost_declined).
+# TYPE velogb10_toolcall_shadow_skipped_total counter
+velogb10_toolcall_shadow_skipped_total{reason="size"} 0
+velogb10_toolcall_shadow_skipped_total{reason="blocks"} 0
+velogb10_toolcall_shadow_skipped_total{reason="time"} 0
+# HELP velogb10_toolcall_cost_declined_total Blocks the cost model (--tool-quote-pairing cost, or --tool-shadow-cost on) did not read because they exceeded its work budget (events, states or work units: 60000 per block and 200000 per response, counted work and not a clock): they were read by the v0.7.3 rule. role=served: blocks of served responses, where the v0.7.3 reading is what the client got; role=shadow: blocks the comparison skipped. A block counted here is a block on which cost and v0.7.3 agree by construction.
+# TYPE velogb10_toolcall_cost_declined_total counter
+velogb10_toolcall_cost_declined_total{role="served"} 0
+velogb10_toolcall_cost_declined_total{role="shadow"} 0
+# HELP velogb10_toolcall_blocks_total <tool_call> blocks (closed) read by the served parse of finished responses that held at least one. Counted for every such response, whether or not the shadow comparison was made.
+# TYPE velogb10_toolcall_blocks_total counter
+velogb10_toolcall_blocks_total 65
+# HELP velogb10_toolcall_parse_seconds Time the thread that parses a response spent in the tool-call parser, per response that held a <tool_call> block. part=served: the parse that is returned; part=shadow: the comparison with the rules that are not served. On the EXL3 server this thread serves every stream, /health and /metrics: it is how long they waited. Histogram, with the worst case below.
+# TYPE velogb10_toolcall_parse_seconds histogram
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.00005"} 46
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.0001"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.00025"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.0005"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.001"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.002"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.005"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.01"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.025"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="0.1"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="1"} 49
+velogb10_toolcall_parse_seconds_bucket{part="served",le="+Inf"} 49
+velogb10_toolcall_parse_seconds_sum{part="served"} 0.001506
+velogb10_toolcall_parse_seconds_count{part="served"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.00005"} 48
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.0001"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.00025"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.0005"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.001"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.002"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.005"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.01"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.025"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="0.1"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="1"} 49
+velogb10_toolcall_parse_seconds_bucket{part="shadow",le="+Inf"} 49
+velogb10_toolcall_parse_seconds_sum{part="shadow"} 0.000621
+velogb10_toolcall_parse_seconds_count{part="shadow"} 49
+# HELP velogb10_toolcall_parse_seconds_max The longest single response in the tool-call parser since the process started, by part (see velogb10_toolcall_parse_seconds).
+# TYPE velogb10_toolcall_parse_seconds_max gauge
+velogb10_toolcall_parse_seconds_max{part="served"} 0.000089
+velogb10_toolcall_parse_seconds_max{part="shadow"} 0.000072
+# HELP velogb10_toolcall_unclosed_total Responses that ended inside a <tool_call> block the model never closed. outcome = returned: the model ended by itself (finish stop) and function elements that were closed inside the wrapper came back as calls (--tool-unclosed complete); dropped_cut: the model ended by itself but nothing complete was there to return (cut inside an argument, or a JSON body); dropped_length: the token budget, the client or the engine cut the response (dropped whole, as v0.7.3, and as EVERY finish under --tool-unclosed drop).
+# TYPE velogb10_toolcall_unclosed_total counter
+velogb10_toolcall_unclosed_total{outcome="returned"} 0
+velogb10_toolcall_unclosed_total{outcome="dropped_cut"} 0
+velogb10_toolcall_unclosed_total{outcome="dropped_length"} 0
+# HELP velogb10_toolcall_shadow_compared_total Blocks (other="block_end": responses) that were also read under the rule named by other, which is NOT the served one. other=off / on / cost are the --tool-quote-pairing settings, other=block_end is the --tool-block-end setting that is not served. The comparison changes nothing that is returned.
+# TYPE velogb10_toolcall_shadow_compared_total counter
+velogb10_toolcall_shadow_compared_total{other="off"} 0
+velogb10_toolcall_shadow_compared_total{other="on"} 65
+velogb10_toolcall_shadow_compared_total{other="cost"} 0
+velogb10_toolcall_shadow_compared_total{other="block_end"} 49
+# HELP velogb10_toolcall_parse_disagreement_total Blocks (other="block_end": responses) where the rule named by other, read the same text differently from the rule that was served. kind=call_count: a different number of calls; kind=arg_boundary: the same number of calls, an argument or name differs; kind=content: the same calls, the prose differs. fewer says which of the two readings returned FEWER calls (served / other / same). It is a fact about the two readings; the server cannot know which one is right, and a nonzero count means only that the text was ambiguous under the rules.
+# TYPE velogb10_toolcall_parse_disagreement_total counter
+velogb10_toolcall_parse_disagreement_total{other="off",kind="call_count",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="call_count",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="call_count",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="arg_boundary",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="arg_boundary",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="arg_boundary",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="content",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="content",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="off",kind="content",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="call_count",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="call_count",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="call_count",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="arg_boundary",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="arg_boundary",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="arg_boundary",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="content",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="content",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="on",kind="content",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="call_count",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="call_count",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="call_count",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="arg_boundary",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="arg_boundary",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="arg_boundary",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="content",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="content",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="cost",kind="content",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="call_count",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="call_count",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="call_count",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="arg_boundary",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="arg_boundary",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="arg_boundary",fewer="same"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="content",fewer="served"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="content",fewer="other"} 0
+velogb10_toolcall_parse_disagreement_total{other="block_end",kind="content",fewer="same"} 0

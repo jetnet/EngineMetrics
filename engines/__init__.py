@@ -5,7 +5,7 @@ Each engine module exposes:
 State dict (owned by the entrypoint): prev, history, rate_hist, start_time, model_name.
 """
 
-from . import dgpp, hyperflare, mlx_serve, omlx, splash, tensorfold, vllm
+from . import dgpp, hyperflare, mlx_serve, omlx, splash, tensorfold, velogb10, vllm
 
 ENGINES = {
     "vllm": vllm,
@@ -15,6 +15,7 @@ ENGINES = {
     "splash": splash,
     "hyperflare": hyperflare,
     "dgpp": dgpp,
+    "velogb10": velogb10,
 }
 
 
@@ -46,6 +47,10 @@ def detect_backend(host, port):
     # {"status": "ok"}, so the metric prefix is the only reliable marker
     if any(k.startswith("flare_") for k in m):
         return "hyperflare"
+    # veloGB10: velogb10_* families in /metrics; its /health is
+    # {"status", "telemetry"} with no engine name, so the prefix is the marker
+    if any(k.startswith("velogb10_") for k in m):
+        return "velogb10"
     # DGPP peer rank listener (ports.metrics): Prometheus dgpp_rank_* on /metrics
     if any(k.startswith("dgpp_") for k in m):
         return "dgpp"
