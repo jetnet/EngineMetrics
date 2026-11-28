@@ -1982,8 +1982,8 @@ if __name__ == "__main__":
         tstate["prev"]["t"] -= 100.0                  # an outage: 100 s since the last good poll
         velogb10.tick(FakeScr(), targs, tstate)
         assert tstate["prev"]["running_for"] == 0.0, tstate["prev"]["running_for"]
-        # the cap is max(3 intervals, interval + 10 s): at --interval 2 an 11 s
-        # gap (two slow 5 s fetches plus the 2 s wait) still accumulates
+        # the cap is max(3 intervals, interval + 10 s): at --interval 2 it is
+        # 12 s, so an 11 s gap (slow fetches, no outage) still accumulates
         tstate["prev"]["t"] -= 11.0
         velogb10.tick(FakeScr(), targs, tstate)
         assert 10.9 < tstate["prev"]["running_for"] < 12.0, tstate["prev"]["running_for"]
