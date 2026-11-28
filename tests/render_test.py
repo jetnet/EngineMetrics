@@ -1788,8 +1788,11 @@ if __name__ == "__main__":
         assert "gen 108.5 tok/s" in fin and "prompt 405.5 tok/s (0% cached)" in fin, fin  # 217, 811 / 2 s
         per = row(scr, "Per request (window):")
         assert "decode avg 38.2 tok/s (n=1)" in per, per                # 38.234207 / 1
-        assert "prompt/TTFT avg 1.8K tok/s (n=1, cached prompt and queue included)" in " ".join(scr.buf)
-        assert len(scr.buf) <= 60, len(scr.buf)          # fits the 60-row FakeScr frame
+        assert "prompt/TTFT avg 1.8K tok/s (n=1)" in per, per
+        assert any("(cached prompt and queue included)" in l for l in scr.buf), scr.buf
+        # the intended limit: this busy frame fits 60 rows at 100 columns (it uses
+        # 58 now; a row that starts to wrap uses one of the 2 spare rows)
+        assert len(scr.buf) <= 60, len(scr.buf)
         assert "7.5 rounds/s" in row(scr, "Scheduler:"), row(scr, "Scheduler:")   # 15 / 2 s
         assert "running 3/3 · waiting 0 · lanes holding KV 3/3" in row(scr, "Requests:"), row(scr, "Requests:")
         assert "window 63.4%" in row(scr, "Draft acceptance:"), row(scr, "Draft acceptance:")  # 163 / 257
@@ -1813,7 +1816,7 @@ if __name__ == "__main__":
         per = row(scr, "Per request (window):")
         assert "decode avg 40.2 tok/s (n=9)" in per, per
         assert "prompt/TTFT avg 4.0K tok/s (n=9" in " ".join(scr.buf), scr.buf
-        assert "/health live window: none published" in " ".join(scr.buf), scr.buf
+        assert "no /health live window" in row(scr, "MTP off / re-probe:"), row(scr, "MTP off")
         assert "(11.8K/position, this head's share)" in " ".join(scr.buf), scr.buf   # TP 2
         assert "now 76.0°C · peak 77.3°C · limits soft 85 / hard 90°C · guard on" in row(scr, "Thermal:"), \
             row(scr, "Thermal:")
@@ -1877,6 +1880,10 @@ if __name__ == "__main__":
         assert not cut, cut
         assert any("--max-batch 24 capped" in l for l in scr.buf), scr.buf
         assert any("(05530eb) dirty" in l for l in scr.buf), scr.buf
+        # over-long fields break between words, never inside one (lane 1
+        # dropped 2404 -> 2271 over the 38 s, so one lane is "not counted")
+        assert any("(cached prompt and queue included)" in l for l in scr.buf), scr.buf
+        assert any("1 lane(s) skipped: request started, ended or switched" in l for l in scr.buf), scr.buf
         print("wide frame: OK")
     elif which == "velogb10-robust":
         from collections import deque
@@ -1936,8 +1943,9 @@ if __name__ == "__main__":
             assert got == want, (body, got)
         print("dead / health gone: OK")
 
-        # (5) stall rule (docs/OPERATIONS.md): busy == 1 AND age > 120 s, or
-        # requests running with age > 120 s; an idle server's high age is normal
+        # (5) stall rule (docs/OPERATIONS.md): red for busy == 1 AND age > 120 s;
+        # a red CHECK for requests running with age > 120 s only once they have
+        # stayed in flight for 120 s too; an idle server's high age is normal
         base = velogb10.sample("localhost", 9000)
         s = dict(base, scheduler_busy=1.0, scheduler_last_step_age_seconds=150.0)
         assert "POSSIBLE STALL" in status(frame(s)) and "150s" in status(frame(s)), status(frame(s))
@@ -1958,6 +1966,21 @@ if __name__ == "__main__":
         assert velogb10._running_for(None, {"t": 2.0, "requests_running": 1.0}) == 0.0
         assert velogb10._running_for(p, {"t": 2.0, "requests_running": 0.0}) == 0.0
         assert velogb10._running_for(p, {"t": 2.0}) is None
+        assert velogb10._running_for(p, {"t": 200.0, "requests_running": 1.0}, max_gap=6.0) == 0.0  # outage
+        # through tick(): the second poll of a busy server carries the time
+        # since the first; a gap beyond 3 intervals restarts the count
+        _common.http_get = velogb10_server()
+        targs = SimpleNamespace(host="localhost", port=9000, interval=2)
+        tstate = {"start_time": time.time(), "prev": None, "history": deque(maxlen=15),
+                  "rate_hist": deque(), "model_name": None}
+        velogb10.tick(FakeScr(), targs, tstate)
+        assert tstate["prev"]["running_for"] == 0.0, tstate["prev"]
+        tstate["prev"]["t"] -= 2.0                    # the first poll, 2 s ago
+        velogb10.tick(FakeScr(), targs, tstate)
+        assert 1.9 < tstate["prev"]["running_for"] < 3.0, tstate["prev"]["running_for"]
+        tstate["prev"]["t"] -= 100.0                  # an outage: 100 s since the last good poll
+        velogb10.tick(FakeScr(), targs, tstate)
+        assert tstate["prev"]["running_for"] == 0.0, tstate["prev"]["running_for"]
         s = dict(base, scheduler_busy=0.0, scheduler_last_step_age_seconds=5000.0, requests_running=0.0,
                  requests_waiting=0.0, busy=False)
         assert "OK (IDLE)" in status(frame(s)), status(frame(s))
@@ -1974,7 +1997,7 @@ if __name__ == "__main__":
         assert velogb10._kv_growth(lanes(100, 500, 0), lanes(160, 20, 300)) == (60.0, 1, 2)
         assert velogb10._kv_growth(lanes(0, 0), lanes(0, 0)) == (0.0, 0, 0)
         assert velogb10._kv_growth({"lanes": {}}, lanes(1)) == (None, 0, 0)
-        assert velogb10._kv_growth(lanes(5), {"lanes": {0: {}}}) == (0.0, 0, 0)     # used unpublished
+        assert velogb10._kv_growth(lanes(5), {"lanes": {0: {}}}) == (None, 0, 0)    # used unpublished: unknown
         assert velogb10._kv_growth(lanes(300), lanes(0)) == (0.0, 0, 1)              # request ended
         # the rate: idle is a measured 0; a request that only started (or only
         # ended) leaves the interval's work unknown, so a gap, not 0
@@ -1986,11 +2009,20 @@ if __name__ == "__main__":
         busy2 = dict(base, t=base["t"] + 2.0, lanes={0: {"used": 160.0}, 1: {"used": 200.0}})
         scr = frame(busy2, busy1, [busy1, busy2])
         assert "30.0 pos/s" in row(scr, "KV growth (live):"), row(scr, "KV growth (live):")
-        assert any("1 lane(s) started, ended or switched a request: not counted" in l for l in scr.buf), scr.buf
+        assert any("1 lane(s) skipped: request started, ended or switched" in l for l in scr.buf), scr.buf
         h = [dict(lanes(10, 10), t=0.0), dict(lanes(30, 10), t=2.0), dict(lanes(70, 15), t=4.0)]
         assert velogb10._kv_window(h) == (65.0, 4.0), velogb10._kv_window(h)
         h[1] = {"t": 2.0, "lanes": {}}
         assert velogb10._kv_window(h) == (None, None)
+        # an interval whose growth is unknown (lane 0 ended, lane 1 started) is
+        # left out of both sums, not read as 0 growth over its seconds
+        h = [dict(lanes(10, 0), t=0.0), dict(lanes(30, 0), t=2.0), dict(lanes(0, 50), t=4.0)]
+        assert velogb10._kv_window(h) == (20.0, 2.0), velogb10._kv_window(h)
+        assert velogb10._kv_window(h[1:]) == (None, None), velogb10._kv_window(h[1:])
+        first = dict(base, lanes={0: {"used": 0.0}})
+        start = dict(base, t=base["t"] + 2.0, lanes={0: {"used": 200.0}})
+        scr = frame(start, first, [first, start])        # an idle server's first request
+        assert "— pos/s   avg —" in row(scr, "KV growth (live):"), row(scr, "KV growth (live):")
         # an interval in which no request finished: the per-request charts
         # get a gap, never a 0 (the histogram counts did not move)
         still = dict(base, t=base["t"] + 2.0)
@@ -2017,6 +2049,26 @@ if __name__ == "__main__":
                       rate_hist=charts)
         assert "[0.0]:" in row(scr, "KV growth 120s") and "[▁▁]" in row(scr, "KV growth 120s"), row(scr, "KV")
         assert "[—]:" in row(scr, "TG/req 120s") and "[··]" in row(scr, "TG/req 120s"), row(scr, "TG/req")
+        # _draw_parts: an item wider than the row breaks between words (every
+        # word survives whole); only a single word wider than the row is cut
+        words = ["alpha%02d" % i for i in range(20)]
+        scr = FakeScr(60)
+        y_end = velogb10._draw_parts(scr, 0, 0, 60, "Label:", [" ".join(words), "x" * 50])
+        text_rows = [l[24:] for l in scr.buf]          # "│ " + 21-column label + " "
+        assert all(len(l) < 60 for l in scr.buf), scr.buf
+        assert all(any(w in r.split(" ") for r in text_rows) for w in words), text_rows
+        assert [r for r in text_rows if set(r) == {"x"}] == ["x" * 35, "x" * 15], text_rows  # room 35
+        assert y_end == len(scr.buf), (y_end, scr.buf)
+        # more points than fit: the bars show the newest points, and [peak] is
+        # their maximum, not that of older points scrolled out of the row
+        many = deque((base["t"] - 101 + i, 1000.0 if i < 30 else 10.0, None, None) for i in range(100))
+        scr = FakeScr()
+        velogb10.draw(scr, still, base, [base, still], time.time() - 60, "localhost", 9000, 2, "m",
+                      rate_hist=many)
+        kv_row = row(scr, "KV growth 120s")
+        assert "[10.0]:" in kv_row and "1.0K" not in kv_row and len(kv_row) < scr.w, kv_row
+        tg_row = row(scr, "TG/req 120s")
+        assert kv_row.rindex("[") == tg_row.rindex("["), (kv_row, tg_row)   # aligned
         # a key press re-polls early: that sample is dropped from the chart, but
         # a request finishing in it lands in the next point (base = last point)
         h0 = dict(base["hist"])

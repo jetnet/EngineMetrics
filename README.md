@@ -462,7 +462,8 @@ So the dashboard shows both kinds, each named for what it measures:
   switched requests and still grew is counted, and then its growth can include
   the new request's cached prefix. On a live server with 2 concurrent streams,
   the dashboard measured 105–118 positions/s, and the clients measured
-  114 tok/s.
+  114 tok/s. `avg` is the growth over the window's known intervals divided by
+  their time; an interval whose growth is unknown counts in neither.
 - **Finished (window)** = Δ generation and prompt token totals / window time:
   the tokens of the requests that finished inside the window.
 - **Per request (window)** = Δ`_sum` / Δ`_count` of the engine's
@@ -475,7 +476,8 @@ So the dashboard shows both kinds, each named for what it measures:
   generated tokens. The engine counts every emitted token internally but does
   not export that count. Both token totals move at request end, and
   `velogb10_spec_lanes_arm_tok_total` moves live but counts only metered steps
-  (2 or more busy lanes, no prefill in the step). So the `KV growth 120s` chart
+  (MTP on, 2 or more busy lanes, no prefill in the step, not settling, and no
+  request finished or cancelled during the step: `exl3_serve/step.rs`). So the `KV growth 120s` chart
   plots the live growth above, and `TG/req 120s` / `Prompt/TTFT 120s` plot the
   per-request rates above: each point is the mean over the requests that
   finished since the previous chart point. A key press re-polls early, and the
@@ -498,8 +500,8 @@ So the dashboard shows both kinds, each named for what it measures:
   two requests counts twice, and the yield is tokens per request-round, as in
   the engine's own `[mtp-stats]` log line. The EXL3 server never publishes a
   live `/health` speculation window (only the NVFP4 paths call
-  `tel::publish_*`), so the panel shows `none published` there instead of a
-  bare `none` that would read as "speculation off".
+  `tel::publish_*`), so the panel shows `no /health live window` there instead
+  of a bare `none` that would read as "speculation off".
 - **Requests running/waiting**: the server computes running as `min(in flight,
   --max-batch)` from the HTTP handlers' in-flight count, which includes a request
   for its whole handler lifetime. **Lanes holding KV** counts lanes whose
@@ -519,9 +521,10 @@ So the dashboard shows both kinds, each named for what it measures:
   adds a second case: requests running while nothing completes, a stall in the
   first request's prefill. But a request that arrives after a long idle reads
   running > 0 while the age still counts the idle time, which OPERATIONS.md
-  calls expected. So `CHECK` (amber) appears only when requests have also
-  stayed in flight for 120 s by the dashboard's own clock. A high age while
-  the server is idle-waiting is never flagged.
+  calls expected. So `CHECK` (also red) appears only when requests have also
+  stayed in flight for 120 s by the dashboard's own clock; a gap of more than
+  three poll intervals since the last good poll (an outage) restarts that
+  count. A high age while the server is idle-waiting is never flagged.
 - **Restarts**: `velogb10_uptime_seconds` going backwards, another build
   commit, or a cumulative counter going backwards drops the rate window and
   re-reads the model card.
@@ -533,8 +536,10 @@ So the dashboard shows both kinds, each named for what it measures:
   until the thermal guard runs (`src/thermal.rs`), so they are shown only while
   `velogb10_thermal_guard` is 1 and a reading is above 0. Under TP, the
   allocated bytes (and the bytes per position) are the head process's share.
-- **Layout**: rows that do not fit the terminal width, the unboxed info row
-  included, wrap onto continuation rows instead of being cut off.
+- **Layout**: the rows inside the panels and the info row under the status
+  wrap onto continuation rows instead of being cut off. Over-long fields break
+  between words. The header, the status line and the footer are cut at the
+  edge, as in the other backends.
 
 ## Notes
 

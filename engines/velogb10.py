@@ -267,7 +267,7 @@ def tick(stdscr, args, state):
     if not state["model_name"] and not cur.get("_error"):
         state["model_name"], state["context_length"] = _model_card(args.host, args.port)
     if not cur.get("_error"):
-        cur["running_for"] = _running_for(prev, cur)
+        cur["running_for"] = _running_for(prev, cur, max_gap=3.0 * args.interval)
         state["history"].append(cur)
     draw(stdscr, cur, prev, state["history"], state["start_time"], args.host, args.port,
          args.interval, state["model_name"], rate_hist=state["rate_hist"],
@@ -316,9 +316,12 @@ def _div(num, den):
     return num / den
 
 
-def _running_for(prev, cur):
+def _running_for(prev, cur, max_gap=None):
     """Seconds (dashboard clock) for which requests_running has stayed above 0
-    over consecutive polls: 0.0 at the first such poll, None when unpublished."""
+    over consecutive polls: 0.0 at the first such poll, None when unpublished.
+    A gap longer than max_gap since the previous good poll (an outage; tick
+    keeps the last good sample as prev) restarts the count: what happened in
+    between is unknown."""
     running = _finite(cur.get("requests_running"))
     if running is None:
         return None
@@ -326,7 +329,10 @@ def _running_for(prev, cur):
         return 0.0
     if prev is None or (_finite(prev.get("requests_running")) or 0) <= 0:
         return 0.0
-    return (_finite(prev.get("running_for")) or 0.0) + max(0.0, cur["t"] - prev["t"])
+    gap = cur["t"] - prev["t"]
+    if gap < 0 or (max_gap is not None and gap > max_gap):
+        return 0.0
+    return (_finite(prev.get("running_for")) or 0.0) + gap
 
 
 def _kv_growth(old, new):
@@ -340,23 +346,26 @@ def _kv_growth(old, new):
     or one ended) or whose position dropped (it switched requests); their work
     in the interval is not counted. A lane that switched requests and still
     grew is counted, and then its growth can include the new request's cached
-    prefix. growth is None when the engine publishes no per-lane positions;
-    0.0 with nothing changed is a measurement."""
+    prefix. growth is None when the engine publishes no usable per-lane
+    position at both polls; 0.0 with nothing changed is a measurement."""
     if old is None or new is None:
         return None, 0, 0
     a, b = old.get("lanes") or {}, new.get("lanes") or {}
     if not a or not b:
         return None, 0, 0
-    total, counted, changed = 0.0, 0, 0
+    total, counted, changed, seen = 0.0, 0, 0, 0
     for lane, lb in b.items():
-        ua, ub = (a.get(lane) or {}).get("used"), lb.get("used")
+        ua, ub = _finite((a.get(lane) or {}).get("used")), _finite(lb.get("used"))
         if ua is None or ub is None:
             continue
+        seen += 1
         if ua > 0 and ub >= ua:
             total += ub - ua
             counted += 1
         elif ua > 0 or ub > 0:
             changed += 1
+    if not seen:
+        return None, 0, 0
     return total, counted, changed
 
 
@@ -370,18 +379,25 @@ def _kv_rate(old, new):
 
 
 def _kv_window(history):
-    """(growth, seconds) summed over consecutive sample pairs of the window, or
-    (None, None) when a pair lacks per-lane positions."""
+    """(growth, seconds) summed over the consecutive sample pairs of the window
+    whose growth is known, as _kv_rate defines it: a pair with no lane counted
+    but some lane changed is skipped in both sums, not read as 0 growth.
+    (None, None) when a pair lacks per-lane positions or no pair is known."""
     if history is None or len(history) < 2:
         return None, None
     items = list(history)
-    total = 0.0
+    total, secs, kept = 0.0, 0.0, 0
     for old, new in zip(items, items[1:]):
-        g = _kv_growth(old, new)[0]
+        g, counted, changed = _kv_growth(old, new)
         if g is None:
             return None, None
+        dt = _dt(new, old)
+        if dt is None or (counted == 0 and changed > 0):
+            continue
         total += g
-    return total, _dt(items[-1], items[0])
+        secs += dt
+        kept += 1
+    return (total, secs) if kept else (None, None)
 
 
 def _span(history):
@@ -484,11 +500,27 @@ def _draw_parts(stdscr, y, x, width, label, parts, sep=" · ", value_color=COLOR
             fields.append(part)
             continue
         for item in part.split(" · "):
-            while len(item) > room:
-                fields.append(item[:room])
-                item = item[room:]
-            if item:
+            if len(item) <= room:
                 fields.append(item)
+                continue
+            # an item still wider than the row breaks between words; only a
+            # single word wider than the row is cut by characters
+            chunk = ""
+            for word in item.split(" "):
+                while len(word) > room:
+                    if chunk:
+                        fields.append(chunk)
+                        chunk = ""
+                    fields.append(word[:room])
+                    word = word[room:]
+                candidate = word if not chunk else chunk + " " + word
+                if chunk and len(candidate) > room:
+                    fields.append(chunk)
+                    chunk = word
+                else:
+                    chunk = candidate
+            if chunk:
+                fields.append(chunk)
     lines, line = [], ""
     for part in fields:
         candidate = part if not line else line + sep + part
@@ -577,7 +609,7 @@ def _draw_status(stdscr, y, x, width, cur, ctx_len):
         # A request arriving after a long idle reads running > 0 while the age
         # still counts the idle time, which OPERATIONS.md calls expected, so
         # this needs the requests to have stayed in flight for the threshold too
-        state, color = f"CHECK (in flight {running_for:.0f}s; nothing completed for {age:.0f}s)", COLOR_WARN
+        state, color = f"CHECK (in flight {running_for:.0f}s; nothing completed for {age:.0f}s)", COLOR_RED
     elif alive is None and health is None:
         state, color = "n/a (no liveness gauge, /health unreadable)", COLOR_DIM
     elif cur.get("busy") is None:
@@ -688,7 +720,7 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
     y = _draw_parts(stdscr, y, x, width, "KV growth (live):", [
         f"{format_speed(kv_live)} pos/s   avg {format_speed(kv_avg)}",
         "prefill + decode of the lanes busy at both polls",
-        f"{kv_changed} lane(s) started, ended or switched a request: not counted" if kv_changed else ""],
+        f"{kv_changed} lane(s) skipped: request started, ended or switched" if kv_changed else ""],
         sep="   ", value_color=live_color)
     d_gen = _delta(last, first, "generation_tokens_total")
     d_prompt = _delta(last, first, "prompt_tokens_total")
@@ -703,8 +735,8 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
     d_pre_s = _hist_delta(last, first, "prefill_tps", 2)
     y = _draw_parts(stdscr, y, x, width, "Per request (window):", [
         f"decode avg {_tps(_div(d_dec_s, d_dec_n))} (n={_n(d_dec_n)})",
-        f"prompt/TTFT avg {_tps(_div(d_pre_s, d_pre_n))} (n={_n(d_pre_n)}, cached prompt and queue included)"],
-        sep="   ")
+        f"prompt/TTFT avg {_tps(_div(d_pre_s, d_pre_n))} (n={_n(d_pre_n)})",
+        "(cached prompt and queue included)"], sep="   ")
     tel = cur.get("tel") or {}
     steps_live = _div(_delta(cur, prev, "scheduler_steps_total"), _dt(cur, prev))
     y = _draw_parts(stdscr, y, x, width, "Scheduler:", [
@@ -830,7 +862,7 @@ def _draw_spec(stdscr, y, x, width, cur, first, last):
     if mode is None:
         mode_txt = "/health live window n/a"
     elif mode == "none":
-        mode_txt = "/health live window: none published"
+        mode_txt = "no /health live window"
     else:
         mode_txt = f"/health live window {mode}" + (": " + ", ".join(win) if win else "")
     y = _draw_parts(stdscr, y, x, width, "MTP off / re-probe:", [
@@ -856,7 +888,7 @@ def _draw_prefix(stdscr, y, x, width, cur, first, last):
         f"entries {_n(cur.get('prefix_pool_entries'))}",
         f"hits {_n(cur.get('prefix_pool_hits_total'))} ({_n(cur.get('prefix_pool_hit_tokens_total'))} tok)",
         f"misses {_n(cur.get('prefix_pool_misses_total'))}",
-        f"evictions {_n(cur.get('prefix_pool_evictions_total'))}",
+        f"evicted {_n(cur.get('prefix_pool_evictions_total'))}",
         f"refused {_n(cur.get('prefix_pool_refused_total'))}"])
     y = _draw_parts(stdscr, y, x, width, "Turn resume:", [
         f"resume {_mode_txt(cur.get('turn_mode_resume'))}"
