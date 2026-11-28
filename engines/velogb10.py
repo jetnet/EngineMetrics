@@ -578,8 +578,14 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
     kv_sum, kv_secs = _kv_window(history)
     kv_avg = _div(kv_sum, kv_secs)
     win_dt = _dt(last, first)
+    # The engine publishes no live prefill or generation token counter (both
+    # token totals move at request end), so the PP/TG charts plot its own
+    # per-request rates: the mean over the requests that finished during this
+    # poll interval, a gap when none did.
+    tg_req = _div(_hist_delta(cur, prev, "decode_tps", 2), _hist_delta(cur, prev, "decode_tps", 1))
+    pp_req = _div(_hist_delta(cur, prev, "prefill_tps", 2), _hist_delta(cur, prev, "prefill_tps", 1))
     if rate_hist is not None:
-        append_rate_sample(rate_hist, cur["t"], kv_live, min_gap=interval * 0.9)
+        append_rate_sample(rate_hist, cur["t"], kv_live, tg_req, pp_req, min_gap=interval * 0.9)
 
     draw_box_start(stdscr, y, x, width, "Throughput")
     y += 1
@@ -615,11 +621,16 @@ def _draw_throughput(stdscr, y, x, width, cur, prev, history, first, last, inter
         f"waiting {_i(cur.get('requests_waiting'))}",
         f"lanes holding KV {_i(holding)}/{_i(len(lanes) if lanes else None)}"])
     if rate_hist is not None and len(rate_hist) >= 2:
-        pts = [r[1] for r in rate_hist]
-        vmax = max((v for v in pts if v is not None), default=None)
-        label = f"KV growth 120s [{format_speed(vmax)}]:"
-        draw_row(stdscr, y, x, label, f"[{sparkline_fit(pts, width - len(label) - 5)}]", width)
-        y += 1
+        charts = []
+        for i, name in ((1, "KV growth"), (2, "TG/req"), (3, "PP/req")):
+            pts = [r[i] if len(r) > i else None for r in rate_hist]
+            vmax = max((v for v in pts if v is not None), default=None)
+            charts.append((f"{name} 120s [{format_speed(vmax)}]:", pts))
+        pad = max(len(label) for label, _ in charts)
+        for label, pts in charts:
+            label = label.ljust(pad)
+            draw_row(stdscr, y, x, label, f"[{sparkline_fit(pts, width - len(label) - 5)}]", width)
+            y += 1
     draw_box_end(stdscr, y, x, width)
     return y + 1
 

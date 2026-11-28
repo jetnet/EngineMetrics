@@ -1768,9 +1768,18 @@ if __name__ == "__main__":
         b = velogb10.sample("localhost", 9000)
         b["t"] = a["t"] + 2.0
         assert velogb10._kv_growth(a, b) == 277.0, velogb10._kv_growth(a, b)
+        charts = deque([(a["t"], None, None, None)])         # one earlier point: the charts draw
         scr = render("velogb10 fixture (busy, a 2 s window)", lambda s: velogb10.draw(
             s, b, a, [a, b], time.time() - 60, "localhost", 9000, 2, "qwen3.8-flash-next",
-            rate_hist=deque(), ctx_len=131072.0))
+            rate_hist=charts, ctx_len=131072.0))
+        # one request finished in the 2 s: the per-request charts plot its
+        # decode rate (38.234207) and its prompt/TTFT rate (1849.593041)
+        assert all(abs(u - v) < 1e-6 for u, v in zip(charts[-1][1:], (138.5, 38.234207, 1849.593041))), charts
+        kv_c, tg_c, pp_c = row(scr, "KV growth 120s"), row(scr, "TG/req 120s"), row(scr, "PP/req 120s")
+        assert "[138.5]:" in kv_c and "[·█]" in kv_c, kv_c
+        assert "[38.2]:" in tg_c and "[·█]" in tg_c, tg_c
+        assert "[1.8K]:" in pp_c and "[·█]" in pp_c, pp_c
+        assert kv_c.index("[·") == tg_c.index("[·") == pp_c.index("[·"), (kv_c, tg_c, pp_c)  # aligned
         clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
         assert not clipped, clipped
         kv = row(scr, "KV growth (live):")
@@ -1842,7 +1851,8 @@ if __name__ == "__main__":
         wide["kv_vmm_mode"] = 2.0
         scr = FakeScr()
         velogb10.draw(scr, wide, c, [c, wide], time.time() - 60, "localhost", 9000, 2, "m" * 40,
-                      rate_hist=deque([(wide["t"] - 2, 1.0), (wide["t"], 3.0)]), ctx_len=1048576.0)
+                      rate_hist=deque([(wide["t"] - 4, 1.0), (wide["t"] - 2, 1.0, 2.0, 3.0)]),
+                      ctx_len=1048576.0)   # a short tuple (older point) must not raise
         clipped = [l for l in scr.buf if l.startswith("│") and len(l) >= scr.w]
         assert not clipped, clipped
         assert any("L15 " in l for l in scr.buf), scr.buf                 # every lane shown
@@ -1927,6 +1937,16 @@ if __name__ == "__main__":
         assert velogb10._kv_window(h) == (65.0, 4.0), velogb10._kv_window(h)
         h[1] = {"t": 2.0, "lanes": {}}
         assert velogb10._kv_window(h) == (None, None)
+        # an interval in which no request finished: the per-request charts
+        # get a gap, never a 0 (the histogram counts did not move)
+        still = dict(base, t=base["t"] + 2.0)
+        charts = deque([(base["t"] - 2.0, 10.0, 40.0, 900.0)])
+        scr = FakeScr()
+        velogb10.draw(scr, still, base, [base, still], time.time() - 60, "localhost", 9000, 2, "m",
+                      rate_hist=charts)
+        assert charts[-1][2:] == (None, None), charts
+        assert "[40.0]:" in row(scr, "TG/req 120s") and "[█·]" in row(scr, "TG/req 120s"), row(scr, "TG/req")
+        assert "[█·]" in row(scr, "PP/req 120s"), row(scr, "PP/req 120s")
         nolanes = dict(base, lanes={}, kv_positions_capacity=None, kv_positions_used=None)
         scr = frame(nolanes, base, [base, nolanes])
         assert "n/a (this server publishes no KV position gauges)" in row(scr, "KV in use:"), row(scr, "KV in use:")
